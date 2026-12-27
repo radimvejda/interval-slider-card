@@ -6,7 +6,8 @@ can show any number of entity values with their own actions.
 
 Typical use: an EV charging session, but the card is not tied to any integration.
 
-The visual editor and the card warnings are currently in **Czech** only.
+The visual editor and the card messages are in **English** and **Czech**. The card follows the language set in
+Home Assistant and uses English for any other language.
 
 ## Installation
 

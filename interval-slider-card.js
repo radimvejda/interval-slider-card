@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const INSET = 12;
 
 const STYLES = `
@@ -57,6 +57,121 @@ state-badge.icon{line-height:16px;border-radius:50%;color:var(--state-icon-color
 .thin .thumb.start::after{background:var(--rsc-start)}
 .thin .thumb::after{width:var(--rsc-hsize);height:var(--rsc-hsize);border-radius:50%;background:var(--rsc-thumb)}
 `;
+
+/* ---------- texty karty a editoru; jazyk podle nastavení v HA, nepřeložený jazyk = angličtina ---------- */
+const STRINGS = {
+  en: {
+    description: 'Slider with min, start, current, target and max points, plus labelled intervals that show entity values',
+    entity_not_found: 'Entity not found',
+    not_numeric: (id, state) => `${id}: value is not a number (${state})`,
+    bad_range: (max, min) => `Max (${max}) must be greater than min (${min}). The handles are disabled.`,
+    start_value: 'Start value',
+    target_value: 'Target value',
+    card: 'Card',
+    value_fixed: (value, best) => `value "${value}" corrected to "${best}"`,
+    value_unknown: (value) => `value "${value}"`,
+    key_fixed: (key, best) => `"${key}" corrected to "${best}"`,
+    key_unknown: (key) => `"${key}"`,
+    key_handle_only: (key) => `"${key}" (start and target only)`,
+    config_fixed: (list) => `Configuration corrected (open the card editor and save): ${list}.`,
+    config_ignored: (list) => `Unknown options, ignored by the card: ${list}.`,
+    editor_fixed: (list) => `Configuration corrected: ${list}.`,
+    thickness_removed: (px) => `Thickness ${px} px is out of range (thin slider 2–8 px, wide 20–80 px), so it was removed.`,
+    height_empty: 'Empty: height follows the content. Set: labels are shortened and hidden to fit.',
+    height_layers: (n) => `Maximum single-line label layers that fit, above and below the slider combined: ${n}.`,
+    inherit: 'Same as card',
+    yes: 'Yes',
+    no: 'No',
+    colors: { fulfilled: 'Fulfilled (filled part)', expected: 'Expected (up to the target)', 'out-of-range': 'Out of range (background)' },
+    positions: { above: 'Above the slider', below: 'Below the slider', auto: 'Automatic' },
+    limits: { none: 'No limit', min: 'Not below the current value', max: 'Not above the current value' },
+    label_positions: { above: 'Above the value', inline: 'Next to the value' },
+    points: { min: 'Minimum', start: 'Start', current: 'Current', target: 'Target', max: 'Maximum' },
+    // rozbalovací bloky editoru
+    groups: {
+      current: 'Current value', label: 'Name and label', icon: 'Icon', style: 'Appearance', actions: 'Interactions',
+      look: 'Card appearance', height: 'Card height', card_actions: 'Card controls and interactions',
+    },
+    labels: {
+      title: 'Title', value: 'Value', entity: 'Entity', attribute: 'Attribute', label: 'Label', icon: 'Icon', name: 'Name',
+      show_icon: 'Show icon', show_value: 'Show main value', show_handle: 'Show handle',
+      show_name: 'Show entity name', label_position: 'Label position', position: 'Position',
+      tap_action: 'Tap behavior', hold_action: 'Hold behavior', double_tap_action: 'Double tap behavior',
+      entities: 'More entities', intervals: 'Intervals', current_limit: 'Limit relative to the current value',
+      step: 'Step', current_color: 'Fill color', target_color: 'Target part color', bar_height: 'Slider thickness',
+      block_font_size: 'Font size', font_size: 'Font size', color: 'Color', line_color: 'Line color',
+      short_stems: 'Short vertical lines (within their own layer)', layer_gap: 'Min. gap between layers (px)',
+      state_color: 'Color icons by state', theme: 'Theme', keep_height: 'Keep the largest height reached',
+      min_height: 'Minimum card height', height: 'Fixed card height',
+    },
+    // popisky, které se v seznamech entit a intervalů liší od společných
+    entry_labels: { color: 'Value color', state_color: 'Color icon by state' },
+    interval_labels: { from: 'From', to: 'To', label: 'Title', entities: 'Entities' },
+    helpers: {
+      bar_height: 'Also sets the slider shape. 2–8 px: thin slider with a round handle (3× the thickness). 20–80 px: wide slider '
+        + 'with a handle at half the height. Empty: wide, from the theme (otherwise 36 px). The thin slider in HA is 4 px.',
+      current_color: 'Empty: default slider color.',
+      target_color: 'Empty: same as the fill.',
+      keep_height: 'The card only grows, so neighboring cards do not jump.',
+    },
+  },
+  cs: {
+    description: 'Slider s body (min, start, aktuální, cíl, max) a intervaly, u kterých se zobrazují hodnoty',
+    entity_not_found: 'Entita nenalezena',
+    not_numeric: (id, state) => `${id}: nemá číselnou hodnotu (${state})`,
+    bad_range: (max, min) => `Max (${max}) musí být větší než min (${min}), ovládání je vypnuté.`,
+    start_value: 'Počáteční hodnota',
+    target_value: 'Cílová hodnota',
+    card: 'Karta',
+    value_fixed: (value, best) => `hodnota „${value}“ opravena na „${best}“`,
+    value_unknown: (value) => `hodnota „${value}“`,
+    key_fixed: (key, best) => `„${key}“ opraveno na „${best}“`,
+    key_unknown: (key) => `„${key}“`,
+    key_handle_only: (key) => `„${key}“ (jen u startu a cíle)`,
+    config_fixed: (list) => `Konfigurace byla opravena (otevřete editor karty a uložte): ${list}.`,
+    config_ignored: (list) => `Neznámé volby, karta je ignoruje: ${list}.`,
+    editor_fixed: (list) => `Konfigurace byla opravena: ${list}.`,
+    thickness_removed: (px) => `Tloušťka ${px} px je mimo rozsah (úzký slider 2–8 px, široký 20–80 px), proto byla smazána.`,
+    height_empty: 'Prázdné: výška podle obsahu. Vyplněné: popisky se zkracují a skrývají, aby se vešly.',
+    height_layers: (n) => `Vejde se nejvýše ${n} jednořádkových vrstev popisků (nad a pod sliderem dohromady).`,
+    inherit: 'Podle karty',
+    yes: 'Ano',
+    no: 'Ne',
+    colors: { fulfilled: 'Splněno (vyplněná část)', expected: 'Očekávané (úsek k cíli)', 'out-of-range': 'Mimo rozsah (podklad)' },
+    positions: { above: 'Nad sliderem', below: 'Pod sliderem', auto: 'Automaticky' },
+    limits: { none: 'Bez omezení', min: 'Nesmí pod aktuální hodnotu', max: 'Nesmí nad aktuální hodnotu' },
+    label_positions: { above: 'Nad hodnotou', inline: 'Vedle hodnoty' },
+    points: { min: 'Minimum', start: 'Start', current: 'Aktuální', target: 'Cíl', max: 'Maximum' },
+    groups: {
+      current: 'Aktuální hodnota', label: 'Název a popisek', icon: 'Ikona', style: 'Vzhled', actions: 'Interakce',
+      look: 'Vzhled karty', height: 'Výška karty', card_actions: 'Ovládání a interakce karty',
+    },
+    labels: {
+      title: 'Nadpis', value: 'Hodnota', entity: 'Entita', attribute: 'Atribut', label: 'Popisek', icon: 'Ikona', name: 'Název',
+      show_icon: 'Zobrazit ikonu', show_value: 'Zobrazit hlavní hodnotu', show_handle: 'Zobrazit úchyt',
+      show_name: 'Zobrazit název entity', label_position: 'Umístění popisku', position: 'Umístění',
+      tap_action: 'Akce po klepnutí', hold_action: 'Akce po podržení', double_tap_action: 'Akce po dvojkliku',
+      entities: 'Další entity', intervals: 'Intervaly', current_limit: 'Omezení vůči aktuální hodnotě',
+      step: 'Krok', current_color: 'Barva vyplnění', target_color: 'Barva cílové části', bar_height: 'Tloušťka slideru',
+      block_font_size: 'Velikost písma', font_size: 'Velikost písma', color: 'Barva', line_color: 'Barva čar',
+      short_stems: 'Krátké svislice (jen v rámci své vrstvy)', layer_gap: 'Min. mezera mezi vrstvami (px)',
+      state_color: 'Barva ikon podle stavu', theme: 'Motiv', keep_height: 'Podržet nejvyšší dosaženou výšku',
+      min_height: 'Minimální výška karty', height: 'Pevná výška karty',
+    },
+    entry_labels: { color: 'Barva hodnoty', state_color: 'Barva ikony podle stavu' },
+    interval_labels: { from: 'Od', to: 'Do', label: 'Nadpis', entities: 'Entity' },
+    helpers: {
+      bar_height: 'Určuje i tvar slideru. 2–8 px: úzký slider s kulatým úchytem (3× tloušťka). 20–80 px: široký slider '
+        + 's úchytem na polovinu výšky. Prázdné: široký podle motivu (jinak 36 px). Úzký slider v HA má 4 px.',
+      current_color: 'Prázdné: výchozí barva slideru.',
+      target_color: 'Prázdné: stejná jako vyplnění.',
+      keep_height: 'Karta se jen zvětšuje, ať okolní karty neposkakují.',
+    },
+  },
+};
+const stringsFor = (language) => STRINGS[String(language).split('-')[0]] || STRINGS.en;
+/** Nálezy z kontroly konfigurace jako text; where = místo v konfiguraci, prázdné = celá karta. */
+const describe = (t, findings) => findings.map(({ where, text, args }) => `${where || t.card}: ${t[text](...args)}`).join('; ');
 
 const cssSize = (v) => (isNum(v) ? `${v}px` : v);
 const pickPos = (v, d) => (['above', 'below', 'auto'].includes(v) ? v : d);
@@ -113,15 +228,17 @@ const closest = (word, list) => {
   return near.length === 1 ? near[0] : undefined;
 };
 
+// nálezy jsou data, přeloží se až při zobrazení (při setConfig ještě není znám jazyk)
 // neznámé volby i hodnoty v konfiguraci zůstávají (uložení v editoru je nesmaže), karta je nepoužije
 const sanitize = (config) => {
   const notes = [];
   const unknown = [];
+  const report = (list, where, text, ...args) => list.push({ where, text, args });
   const fixValue = (value, allowed, where) => {
     if (value === undefined || allowed.includes(value)) return value;
     const best = closest(value, allowed);
-    if (best) notes.push(`${where}: hodnota „${value}“ opravena na „${best}“`);
-    else unknown.push(`${where}: hodnota „${value}“`);
+    if (best) report(notes, where, 'value_fixed', value, best);
+    else report(unknown, where, 'value_unknown', value);
     return best ?? value;
   };
   const fix = (obj, known, where) => {
@@ -132,10 +249,10 @@ const sanitize = (config) => {
         out[key] = value;
       } else if (best && !(best in obj)) {
         out[best] = value;
-        notes.push(`${where}: „${key}“ opraveno na „${best}“`);
+        report(notes, where, 'key_fixed', key, best);
       } else {
         out[key] = value;
-        unknown.push(`${where}: „${key}“`);
+        report(unknown, where, 'key_unknown', key);
       }
     }
     for (const [key, allowed] of Object.entries(ENUMS)) {
@@ -148,13 +265,13 @@ const sanitize = (config) => {
     if (!p || typeof p !== 'object') return p;
     const out = fix(p, POINT_KEYS, where);
     if (where !== 'start' && where !== 'target') {
-      for (const key of HANDLE_KEYS.filter((x) => x in out)) unknown.push(`${where}: „${key}“ (jen u startu a cíle)`);
+      for (const key of HANDLE_KEYS.filter((x) => x in out)) report(unknown, where, 'key_handle_only', key);
     }
-    if (out.entities) out.entities = entries(out.entities, `${where}, entity`);
+    if (out.entities) out.entities = entries(out.entities, `${where}, entities`);
     return out;
   };
 
-  const out = fix(config, [...CARD_KEYS, ...HA_KEYS], 'Karta');
+  const out = fix(config, [...CARD_KEYS, ...HA_KEYS], '');
   KEYS.forEach((k) => { if (k in out) out[k] = point(out[k], k); });
   if (Array.isArray(out.intervals)) {
     out.intervals = out.intervals.map((raw, n) => {
@@ -162,7 +279,7 @@ const sanitize = (config) => {
       const i = fix(raw, INTERVAL_KEYS, where);
       if ('from' in i) i.from = fixValue(i.from, KEYS, `${where}, from`);
       if ('to' in i) i.to = fixValue(i.to, KEYS, `${where}, to`);
-      if (i.entities) i.entities = entries(i.entities, `${where}, entity`);
+      if (i.entities) i.entities = entries(i.entities, `${where}, entities`);
       return i;
     });
   }
@@ -657,22 +774,25 @@ class IntervalSliderCard extends HTMLElement {
     }
   }
 
+  /** Texty v jazyce nastaveném v HA. */
+  get _t() { return stringsFor(this._hass.locale?.language); }
+
   /** Varování o entitách (jako u karet HA) a opravy v konfiguraci. */
   _showAlerts() {
     const hass = this._hass;
+    const t = this._t;
     const missing = this._ids.filter((id) => !hass.states[id]).map((id) => ['warning',
-      hass.localize?.('ui.panel.lovelace.warning.entity_not_found', { entity: id }) || `Entita nenalezena: ${id}`]);
+      hass.localize?.('ui.panel.lovelace.warning.entity_not_found', { entity: id }) || `${t.entity_not_found}: ${id}`]);
     const invalid = KEYS.map((k) => this._src[k])
       .filter((src) => src?.entity && hass.states[src.entity] && this._read(src) === null)
-      .map((src) => ['warning', `${src.entity}: nemá číselnou hodnotu (${hass.states[src.entity].state})`]);
+      .map((src) => ['warning', t.not_numeric(src.entity, hass.states[src.entity].state)]);
     // opravy konfigurace v jednom upozornění; otevření editoru karty je zapíše
     const fixed = this._notes.length
-      ? [['info', `Konfigurace byla opravena (otevřete editor karty a uložte): ${this._notes.join('; ')}.`]] : [];
+      ? [['info', t.config_fixed(describe(t, this._notes))]] : [];
     const ignored = this._unknown.length
-      ? [['warning', `Neznámé volby, karta je ignoruje: ${this._unknown.join('; ')}.`]] : [];
+      ? [['warning', t.config_ignored(describe(t, this._unknown))]] : [];
     const { min, max } = this._values;
-    const range = max > min ? []
-      : [['warning', `Max (${max}) musí být větší než min (${min}), ovládání je vypnuté.`]];
+    const range = max > min ? [] : [['warning', t.bad_range(max, min)]];
     const list = [...missing, ...invalid, ...range, ...ignored, ...fixed];
     const key = JSON.stringify(list);
     if (key === this._alertKey) return;
@@ -764,7 +884,6 @@ class IntervalSliderCard extends HTMLElement {
     ['start', 'target'].forEach((k) => {
       const th = el('button', `thumb ${k}`, this._stage);
       th.setAttribute('role', 'slider');
-      th.setAttribute('aria-label', c[k].label || (k === 'start' ? 'Počáteční hodnota' : 'Cílová hodnota'));
       this._thumbs[k] = th;
       this._bindThumb(k, th);
     });
@@ -918,7 +1037,7 @@ class IntervalSliderCard extends HTMLElement {
       return `${n.toLocaleString(this._hass.locale?.language, { maximumFractionDigits: digits })} ${this._unit()}`.trim();
     }
     const st = this._hass.states[cfg.entity];
-    if (!st) return 'Entita nenalezena';
+    if (!st) return this._t.entity_not_found;
     if (cfg.unit) return `${cfg.attribute ? st.attributes[cfg.attribute] : st.state} ${cfg.unit}`;
     if (cfg.attribute) {
       return this._hass.formatEntityAttributeValue?.(st, cfg.attribute) ?? String(st.attributes[cfg.attribute]);
@@ -1195,6 +1314,7 @@ class IntervalSliderCard extends HTMLElement {
       th.disabled = !info || !(v.max > v.min); // při neplatném rozsahu se nic neodesílá
       if (!on) return;
       Object.assign(th.style, { left: `${x}px`, top: `${barTop + barBox / 2 - h / 2}px`, height: `${h}px` });
+      th.setAttribute('aria-label', this._config[key].label || this._t[`${key}_value`]);
       th.setAttribute('aria-valuemin', range.lo);
       th.setAttribute('aria-valuemax', range.hi);
       th.setAttribute('aria-valuenow', value);
@@ -1359,76 +1479,59 @@ class IntervalSliderCard extends HTMLElement {
 }
 
 const sel = (name, selector) => ({ name, selector });
-// „Podle karty“ převezme přepínač celé karty, „Ano“ a „Ne“ platí bez ohledu na něj
-const TRI_OPTIONS = [
-  { value: 'inherit', label: 'Podle karty' }, { value: 'yes', label: 'Ano' }, { value: 'no', label: 'Ne' },
-];
+const options = (names) => Object.entries(names).map(([value, label]) => ({ value, label }));
+const choice = (names) => ({ select: { options: options(names) } });
 // standardní výběr barvy HA rozšířený o barvy slideru; vzorky odpovídají aktuálnímu nastavení karty
-const colorSelector = (config) => {
+const colorSelector = (config, t) => {
   const pick = (v, fallback) => (v && !(v in SLIDER_COLORS) ? color(v) : fallback);
   const cur = pick(config.current_color, 'var(--state-icon-color)');
   const tgt = pick(config.target_color, cur);
   return {
     ui_color: {
       extra_options: [
-        { value: 'fulfilled', label: 'Splněno (vyplněná část)', display_color: cur },
-        { value: 'expected', label: 'Očekávané (úsek k cíli)', display_color: tint(tgt) },
-        { value: 'out-of-range', label: 'Mimo rozsah (podklad)', display_color: tint('var(--disabled-color)') },
+        { value: 'fulfilled', label: t.colors.fulfilled, display_color: cur },
+        { value: 'expected', label: t.colors.expected, display_color: tint(tgt) },
+        { value: 'out-of-range', label: t.colors['out-of-range'], display_color: tint('var(--disabled-color)') },
       ],
     },
   };
 };
-const TRI = { select: { options: TRI_OPTIONS } };
 const ACTION = { ui_action: {} };
 const BOOL = { boolean: {} };
 const TEXT = { text: {} };
-const POSITIONS = [
-  { value: 'above', label: 'Nad sliderem' },
-  { value: 'below', label: 'Pod sliderem' },
-  { value: 'auto', label: 'Automaticky' },
-];
-const LIMITS = [
-  { value: 'none', label: 'Bez omezení' },
-  { value: 'min', label: 'Nesmí pod aktuální hodnotu' },
-  { value: 'max', label: 'Nesmí nad aktuální hodnotu' },
-];
-const LABEL_POSITIONS = [
-  { value: 'above', label: 'Nad hodnotou' },
-  { value: 'inline', label: 'Vedle hodnoty' },
-];
-const POINT_OPTIONS = [
-  { value: 'min', label: 'Minimum' }, { value: 'start', label: 'Start' }, { value: 'current', label: 'Aktuální' },
-  { value: 'target', label: 'Cíl' }, { value: 'max', label: 'Maximum' },
-];
 
 // rozbalovací blok jako u bodů; flatten = hodnoty zůstávají na stejné úrovni konfigurace
 const group = (name, title, schema) => ({ type: 'expandable', name, title, flatten: true, schema });
 
-const makeSchema = (config) => {
-  const colors = colorSelector(config);
-  const item = (label, selector, extra) => ({ label, selector, ...extra });
+const makeSchema = (config, t) => {
+  const colors = colorSelector(config, t);
+  const TRI = choice({ inherit: t.inherit, yes: t.yes, no: t.no }); // „inherit“ převezme přepínač celé karty
+  const positions = choice(t.positions);
+  // pole v seznamech ha-form nepopisuje přes computeLabel, popisek proto dostanou přímo
+  const fields = (names, defs) => Object.fromEntries(Object.entries(defs)
+    .map(([key, [selector, extra]]) => [key, { label: names[key] || t.labels[key], selector, ...extra }]));
   const items = {
     object: {
       multiple: true,
       label_field: 'entity',
       description_field: 'name',
-      fields: {
-        entity: item('Entita', { entity: {} }, { required: true }),
-        name: item('Název', TEXT),
-        show_name: item('Zobrazit název entity', TRI, { default: 'inherit' }),
-        show_icon: item('Zobrazit ikonu', TRI, { default: 'inherit' }),
-        icon: item('Ikona', { icon: {} }),
-        state_color: item('Barva ikony podle stavu', TRI, { default: 'inherit' }),
-        color: item('Barva hodnoty', colors),
-        font_size: item('Velikost písma', TEXT),
-        attribute: item('Atribut', TEXT),
-        tap_action: item('Akce po klepnutí', ACTION),
-        hold_action: item('Akce po podržení', ACTION),
-        double_tap_action: item('Akce po dvojkliku', ACTION),
-      },
+      fields: fields(t.entry_labels, {
+        entity: [{ entity: {} }, { required: true }],
+        name: [TEXT],
+        show_name: [TRI, { default: 'inherit' }],
+        show_icon: [TRI, { default: 'inherit' }],
+        icon: [{ icon: {} }],
+        state_color: [TRI, { default: 'inherit' }],
+        color: [colors],
+        font_size: [TEXT],
+        attribute: [TEXT],
+        tap_action: [ACTION],
+        hold_action: [ACTION],
+        double_tap_action: [ACTION],
+      }),
     },
   };
-  const actions = () => group('actions_group', 'Interakce', [
+  const actions = () => group('actions_group', t.groups.actions, [
     sel('tap_action', ACTION), sel('hold_action', ACTION), sel('double_tap_action', ACTION),
   ]);
   const section = (name, title, { fixed = false, handle = false } = {}) => ({
@@ -1440,40 +1543,40 @@ const makeSchema = (config) => {
       sel('entity', { entity: {} }),
       sel('attribute', TEXT),
       sel('show_value', BOOL),
-      ...(handle ? [sel('show_handle', BOOL), sel('current_limit', { select: { options: LIMITS } })] : []),
-      sel('position', { select: { options: POSITIONS } }),
-      group('label_group', 'Název a popisek', [sel('show_name', TRI), sel('label', TEXT),
-        sel('label_position', { select: { options: LABEL_POSITIONS } })]),
-      group('icon_group', 'Ikona', [sel('show_icon', TRI), sel('icon', { icon: {} }), sel('state_color', TRI)]),
-      group('style_group', 'Vzhled', [sel('block_font_size', TEXT), sel('color', colors), sel('line_color', colors)]),
+      ...(handle ? [sel('show_handle', BOOL), sel('current_limit', choice(t.limits))] : []),
+      sel('position', positions),
+      group('label_group', t.groups.label, [sel('show_name', TRI), sel('label', TEXT),
+        sel('label_position', choice(t.label_positions))]),
+      group('icon_group', t.groups.icon, [sel('show_icon', TRI), sel('icon', { icon: {} }), sel('state_color', TRI)]),
+      group('style_group', t.groups.style, [sel('block_font_size', TEXT), sel('color', colors), sel('line_color', colors)]),
       actions(),
       sel('entities', items),
     ],
   });
   return [
     sel('title', TEXT),
-    section('min', 'Minimum', { fixed: true }),
-    section('start', 'Start', { fixed: true, handle: true }),
-    section('current', 'Aktuální hodnota'),
-    section('target', 'Cíl', { handle: true }),
-    section('max', 'Maximum', { fixed: true }),
+    section('min', t.points.min, { fixed: true }),
+    section('start', t.points.start, { fixed: true, handle: true }),
+    section('current', t.groups.current),
+    section('target', t.points.target, { handle: true }),
+    section('max', t.points.max, { fixed: true }),
     sel('intervals', {
       object: {
         multiple: true,
         label_field: 'from',
         description_field: 'to',
-        fields: {
-          from: item('Od', { select: { options: POINT_OPTIONS } }, { required: true }),
-          to: item('Do', { select: { options: POINT_OPTIONS } }, { required: true }),
-          label: item('Nadpis', TEXT),
-          position: item('Umístění', { select: { options: POSITIONS } }, { default: 'auto' }),
-          line_color: item('Barva čar', colors, { default: 'expected' }),
-          block_font_size: item('Velikost písma', TEXT),
-          entities: item('Entity', items),
-        },
+        fields: fields(t.interval_labels, {
+          from: [choice(t.points), { required: true }],
+          to: [choice(t.points), { required: true }],
+          label: [TEXT],
+          position: [positions, { default: 'auto' }],
+          line_color: [colors, { default: 'expected' }],
+          block_font_size: [TEXT],
+          entities: [items],
+        }),
       },
     }),
-    group('look_group', 'Vzhled karty', [
+    group('look_group', t.groups.look, [
       sel('theme', { theme: {} }),
       sel('current_color', { ui_color: {} }),
       sel('target_color', { ui_color: {} }),
@@ -1486,53 +1589,34 @@ const makeSchema = (config) => {
       sel('layer_gap', { number: { mode: 'box', min: 0, step: 'any' } }),
       sel('short_stems', BOOL),
     ]),
-    group('height_group', 'Výška karty', [
+    group('height_group', t.groups.height, [
       sel('keep_height', BOOL),
       sel('min_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
       sel('height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
     ]),
-    group('card_actions_group', 'Ovládání a interakce karty', [
+    group('card_actions_group', t.groups.card_actions, [
       sel('step', { number: { mode: 'box', min: 0.001, step: 'any' } }),
       sel('tap_action', ACTION), sel('hold_action', ACTION), sel('double_tap_action', ACTION),
     ]),
   ];
 };
 // kolik jednořádkových vrstev se vejde do pevné výšky
-const layersHelp = (c) => {
+const layersHelp = (c, t) => {
   const height = Number(c.height);
-  if (!height) return 'Prázdné: výška podle obsahu. Vyplněné: popisky se zkracují a skrývají, aby se vešly.';
-  const t = Number(c.bar_height);
+  if (!height) return t.height_empty;
+  const thickness = Number(c.bar_height);
   let bar = 36;
-  if (t >= 20 && t <= 80) bar = t;
-  else if (t >= 2 && t <= 8) bar = Math.max(16, 3 * t);
+  if (thickness >= 20 && thickness <= 80) bar = thickness;
+  else if (thickness >= 2 && thickness <= 8) bar = Math.max(16, 3 * thickness);
   const gap = Number(c.layer_gap ?? 8);
   const room = height - 32 - (c.title ? 40 : 0) - bar - 2 * 16;
   const layers = Math.max(0, Math.floor((room + gap) / (20 + gap)));
-  return `Vejde se nejvýše ${layers} jednořádkových vrstev popisků (nad a pod sliderem dohromady).`;
-};
-const LABELS = {
-  title: 'Nadpis', value: 'Hodnota', entity: 'Entita', attribute: 'Atribut', label: 'Popisek', icon: 'Ikona',
-  show_icon: 'Zobrazit ikonu', show_value: 'Zobrazit hlavní hodnotu', show_handle: 'Zobrazit úchyt',
-  show_name: 'Zobrazit název entity', label_position: 'Umístění popisku', position: 'Umístění',
-  tap_action: 'Akce po klepnutí', hold_action: 'Akce po podržení', double_tap_action: 'Akce po dvojkliku',
-  entities: 'Další entity', intervals: 'Intervaly', current_limit: 'Omezení vůči aktuální hodnotě',
-  step: 'Krok', current_color: 'Barva vyplnění', target_color: 'Barva cílové části', bar_height: 'Tloušťka slideru',
-  block_font_size: 'Velikost písma', font_size: 'Velikost písma', color: 'Barva', line_color: 'Barva čar',
-  short_stems: 'Krátké svislice (jen v rámci své vrstvy)', layer_gap: 'Min. mezera mezi vrstvami (px)',
-  state_color: 'Barva ikon podle stavu', theme: 'Motiv', keep_height: 'Podržet nejvyšší dosaženou výšku',
-  min_height: 'Minimální výška karty', height: 'Pevná výška karty',
+  return t.height_layers(layers);
 };
 const COLOR_KEYS = ['current_color', 'target_color', 'line_color'];
 // hodnoty, které umí zobrazit výběr barvy; ostatní (hex, rgb) se v editoru jen zachovají
 const isListed = (c) => THEME_COLORS.has(c) || c in SLIDER_COLORS;
 const thicknessOk = (t) => (t >= 2 && t <= 8) || (t >= 20 && t <= 80);
-const HELPERS = {
-  bar_height: 'Určuje i tvar slideru. 2–8 px: úzký slider s kulatým úchytem (3× tloušťka). 20–80 px: široký slider '
-    + 's úchytem na polovinu výšky. Prázdné: široký podle motivu (jinak 36 px). Úzký slider v HA má 4 px.',
-  current_color: 'Prázdné: výchozí barva slideru.',
-  target_color: 'Prázdné: stejná jako vyplnění.',
-  keep_height: 'Karta se jen zvětšuje, ať okolní karty neposkakují.',
-};
 // výchozí hodnoty, které se do konfigurace nezapisují
 const POINT_DEFAULTS = {
   position: 'auto', show_value: true, show_handle: true, current_limit: 'none', label_position: 'above',
@@ -1558,6 +1642,8 @@ class IntervalSliderCardEditor extends HTMLElement {
     this._render();
   }
 
+  get _t() { return stringsFor(this._hass.locale?.language); }
+
   _render() {
     if (!this._hass || !this._config) return;
     if (!this._form) {
@@ -1567,8 +1653,8 @@ class IntervalSliderCardEditor extends HTMLElement {
         + 'background:color-mix(in srgb,var(--warning-color,#ffa600) 20%,transparent)';
       this._form = el('ha-form', '', this);
       this._form.addEventListener('focusout', () => this._checkThickness());
-      this._form.computeLabel = (s) => LABELS[s.name] || s.title || s.name;
-      this._form.computeHelper = (s) => (s.name === 'height' ? layersHelp(this._config) : HELPERS[s.name]);
+      this._form.computeLabel = (s) => this._t.labels[s.name] || s.title || s.name;
+      this._form.computeHelper = (s) => (s.name === 'height' ? layersHelp(this._config, this._t) : this._t.helpers[s.name]);
       this._form.addEventListener('value-changed', (e) => {
         e.stopPropagation();
         this._warn.hidden = true;
@@ -1602,16 +1688,16 @@ class IntervalSliderCardEditor extends HTMLElement {
     if (data.intervals) {
       data.intervals = data.intervals.map((i) => ({ position: 'auto', line_color: 'expected', ...i, entities: entries(i.entities) }));
     }
-    // schéma se mění jen s barvami karty (vzorky ve výběru), jinak se formulář nepřekresluje celý
-    const colors = `${this._config.current_color}|${this._config.target_color}`;
-    if (this._schemaFor !== colors) {
-      this._schemaFor = colors;
-      this._form.schema = makeSchema(this._config);
+    // schéma se mění jen s jazykem a s barvami karty (vzorky ve výběru), jinak se formulář nepřekresluje celý
+    const variant = [this._hass.locale?.language, this._config.current_color, this._config.target_color].join('|');
+    if (this._schemaFor !== variant) {
+      this._schemaFor = variant;
+      this._form.schema = makeSchema(this._config, this._t);
     }
     this._form.data = { ...CARD_DEFAULTS, ...data };
     // opravy překlepů se rovnou zapíšou do konfigurace
     if (this._fixes) {
-      this._warn.textContent = `Konfigurace byla opravena: ${this._fixes.join('; ')}.`;
+      this._warn.textContent = this._t.editor_fixed(describe(this._t, this._fixes));
       this._warn.hidden = false;
       this._fixes = null;
       setTimeout(() => this._save(this._config), 0);
@@ -1629,7 +1715,7 @@ class IntervalSliderCardEditor extends HTMLElement {
     const config = { ...this._config };
     delete config.bar_height;
     this._config = config;
-    this._warn.textContent = `Tloušťka ${raw} px je mimo rozsah (úzký slider 2–8 px, široký 20–80 px), proto byla smazána.`;
+    this._warn.textContent = this._t.thickness_removed(raw);
     this._warn.hidden = false;
     this._save(config);
     this._render();
@@ -1644,7 +1730,8 @@ if (!customElements.get('interval-slider-card')) {
   window.customCards.push({
     type: 'interval-slider-card',
     name: 'Interval slider',
-    description: 'Slider s body (min, start, aktuální, cíl, max) a intervaly, u kterých se zobrazují hodnoty',
+    // výběr karet ji čte až při otevření; jazyk stránky nastavuje HA
+    get description() { return stringsFor(document.documentElement.lang).description; },
     preview: true,
   });
 }
