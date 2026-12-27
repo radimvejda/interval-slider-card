@@ -42,7 +42,7 @@ A full example is in [`example.yaml`](example.yaml).
 
 ## Points
 
-`min`, `start`, `current`, `target` and `max` accept a number, an entity ID, or an object.
+`min`, `start`, `current`, `target` and `max` accept a number, an entity ID, a [template](#templates), or an object.
 `min` and `max` are optional. When `min` is missing, the range begins at `start` (or 0 without a start).
 When `max` is missing, the range ends at `target` (or 100 without a target).
 
@@ -86,7 +86,7 @@ All entity options below, plus:
 
 | Option | Default | Description |
 |---|---|---|
-| `value` | | Fixed number instead of an entity |
+| `value` | | Number or template instead of an entity. With an entity, a template only changes the displayed text |
 | `label` | | Caption of the block |
 | `label_position` | `above` | `above` or `inline` |
 | `show_value` | true | Show the main value |
@@ -110,11 +110,12 @@ All entity options below, plus:
 
 ## Entity options
 
-An entity is an entity ID or an object.
+An entity is an entity ID, a [template](#templates), or an object.
 
 | Option | Description |
 |---|---|
-| `entity` | Entity ID |
+| `entity` | Entity ID, optional with `value` |
+| `value` | Text or template shown instead of the entity value |
 | `attribute` | Show an attribute instead of the state |
 | `name` | Custom name |
 | `unit` | Custom unit |
@@ -123,6 +124,32 @@ An entity is an entity ID or an object.
 | `font_size`, `font_weight`, `color` | Value style |
 | `name_font_size`, `name_color` | Name style |
 | `tap_action`, `hold_action`, `double_tap_action` | Standard Home Assistant actions (tap defaults to more info) |
+
+## Templates
+
+Home Assistant templates work in these options, wherever they appear: `value`, `name`, `label`, `icon`, and all colors
+(`color`, `name_color`, `line_color`, `current_color`, `target_color`). In other options a template is not evaluated.
+
+```yaml
+start:
+  entity: input_number.ev_start_soc
+  entities:
+    - entity: sensor.ev_session_start      # keeps the icon and more info
+      value: "{{ as_timestamp(states('sensor.ev_session_start'), none) | timestamp_custom('%H:%M', true, '–') }}"
+current:
+  value: "{{ states('sensor.ev_energy') | float(0) / 60 * 100 }}"
+  color: "{{ 'red' if is_state('binary_sensor.ev_fault', 'on') else 'green' }}"
+```
+
+- A point without an entity takes its position from the template, which must return a number. It has no handle,
+  because a template cannot be written to.
+- A point with an entity keeps the position and the handle of the entity, and the template only changes the displayed
+  text. While the handle is being moved, the card shows the new value instead.
+- An empty `icon` result shows the default icon of the entity, `{{ false }}` hides the icon. An empty color result uses
+  the default color.
+- Home Assistant turns a result such as `0.80` into the number `0.8`. To keep the zeros, put the unit in the template:
+  `{{ '%.2f' | format(x) }} kWh`.
+- The variable `user` holds the name of the logged-in user.
 
 ## Unknown options
 

@@ -6,6 +6,24 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.3.0
+
+### Added
+
+- Templates, evaluated live by Home Assistant. They work in `value`, `name`, `label`, `icon` and in every color option
+  of points, intervals and their entities, and in the card colors. Any text with `{{ … }}` or `{% … %}` in these options
+  is a template.
+- `value` for entities listed under a point or an interval: a text or a template shown instead of the entity value.
+  The entity is then optional.
+- A point can take its position from a template. When it also has an entity, the entity keeps the position and the
+  handle, and the template only changes the displayed text.
+- A failed template, or a point template that does not return a number, is reported on the card.
+- Visual editor: `Value` accepts a number or a template for all points, and is available for entities.
+
+### Fixed
+
+- A `min` or `max` whose value is not available no longer shows the substitute end of the range as its value.
+
 ### Repository
 
 - The description of a new GitHub release is filled in automatically from this file, with the changes of all

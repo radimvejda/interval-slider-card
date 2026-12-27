@@ -44,6 +44,9 @@ target:
   entities:
     - entity: sensor.ev_target_range
       icon: mdi:map-marker-distance
+    - entity: sensor.ev_charge_end
+      # templates work in value, name, label, icon and colors
+      value: "{{ as_timestamp(states('sensor.ev_charge_end'), none) | timestamp_custom('%H:%M', true, '–') }}"
 max:
   value: 100
 
