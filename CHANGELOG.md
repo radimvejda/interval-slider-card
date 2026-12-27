@@ -5,6 +5,14 @@ under a version number when that version is prepared. The section of a version i
 
 ## Unreleased
 
+## 1.2.1
+
+### Changed
+
+- A long start, current or target label no longer pushes its neighbour away from the point it belongs to. The long
+  label is shortened with an ellipsis instead, to no less than half of its width. The closer the points are, the less it
+  is shortened: labels of points close together, and labels of similar length, still move apart as before.
+
 ## 1.2.0
 
 ### Changed

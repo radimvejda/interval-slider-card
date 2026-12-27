@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 const INSET = 12;
@@ -455,8 +455,8 @@ const solveLayout = (items, evaluate, variants, cache, key) => {
 
 /**
  * Kolize bodů na jedné straně. Body start, current a target (priorita) se vždy ukážou a plynule se
- * odsouvají od sebe, každý jen tolik, kolik je třeba. Min a max se nejdřív zkrátí na zbývající místo
- * a když je ho málo, skryjí. Vrací skryté body.
+ * odsouvají od sebe, každý jen tolik, kolik je třeba; příliš dlouhý se přitom zkrátí. Min a max
+ * se nejdřív zkrátí na zbývající místo a když je ho málo, skryjí. Vrací skryté body.
  */
 const PRIORITY = ['start', 'current', 'target'];
 
@@ -487,6 +487,37 @@ const spread = (ctx, pri) => {
   const shift = first.c - first.w / 2 < 0 ? -(first.c - first.w / 2) : Math.min(0, ctx.W - (last.c + last.w / 2));
   pri.forEach((b) => { b.c += shift; });
 };
+
+/**
+ * Odsune popisky od sebe a hlídá, aby dlouhý popisek nevytlačil souseda mimo jeho svislici: místo toho se
+ * zkrátí. Nejvýš o vzdálenost obou bodů (popisky bodů u sebe se tedy jen odsouvají), nejvýš na polovinu a vždy
+ * zůstane aspoň LONG x širší než vytlačený soused (podobně dlouhé popisky se nezkracují).
+ */
+const LONG = 1.5;
+const separate = (ctx, pri) => {
+  spread(ctx, pri);
+  // zkrácení posune souseda jen o část své délky (zbytek si rozdělí ostatní), proto po krocích
+  for (let step = 0; step < 30; step++) {
+    let cut = null;
+    pri.forEach((b, i) => {
+      const over = Math.abs(b.c - b.mid) - (b.w / 2 - ctx.OVER);
+      if (over < 0.5) return;
+      const dir = b.c > b.mid ? -1 : 1; // strana, ze které je popisek vytlačený
+      for (let j = i + dir; pri[j]; j += dir) {
+        const near = pri[j - dir];
+        const o = pri[j];
+        if (Math.abs(near.c - o.c) - (near.w + o.w) / 2 > ctx.SPACE + 0.5) break; // dál už se nedotýkají
+        const by = Math.min(over, o.w - Math.max(LONG * b.w, o.w0 / 2, o.w0 - Math.abs(o.mid - b.mid)));
+        if (by >= 0.5 && (!cut || o.w > cut.o.w)) cut = { o, by };
+      }
+    });
+    if (!cut) return;
+    cut.o.w -= cut.by;
+    cut.o.maxW = cut.o.w;
+    pri.forEach((b) => placeBlock(ctx, b));
+    spread(ctx, pri);
+  }
+};
 const resolvePoints = (ctx, points) => {
   const { MINW } = ctx;
   const hidden = new Set();
@@ -505,7 +536,7 @@ const resolvePoints = (ctx, points) => {
   for (const sd of ['above', 'below']) {
     const on = points.filter((p) => p.side === sd);
     const pri = on.filter((p) => PRIORITY.includes(p.key)).sort((a, b) => a.mid - b.mid);
-    spread(ctx, pri);
+    separate(ctx, pri);
     for (const p of on.filter((o) => !PRIORITY.includes(o.key))) {
       for (const q of pri) {
         if (collide(p, q) && !squeeze(p, q)) {
