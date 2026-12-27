@@ -6,6 +6,10 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+### Repository
+
+- Planned changes are listed in `TODO.md`.
+
 ## 1.3.0
 
 ### Added
