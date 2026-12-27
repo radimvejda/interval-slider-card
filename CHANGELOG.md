@@ -5,6 +5,11 @@ under a version number when that version is prepared. The section of a version i
 
 ## Unreleased
 
+### Repository
+
+- The description of a new GitHub release is filled in automatically from the section of its version in this file.
+  A description written by hand is kept.
+
 ## 1.2.1
 
 ### Changed

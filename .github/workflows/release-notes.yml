@@ -1,0 +1,43 @@
+name: Release notes
+
+# Fills in the empty description of a published release from the section of its version in CHANGELOG.md.
+# A pre-release tag such as v1.2.1-beta.1 uses the section of 1.2.1. A description written by hand is kept.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  release-notes:
+    if: github.event.release.body == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy the changelog section to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${TAG#v}"
+          version="${version%%-*}"
+          # Wrapped lines are joined, because release notes show every line break.
+          awk -v heading="## $version" '
+            function flush() { if (text != "") print text; text = "" }
+            /^## / { flush(); found = ($0 == heading); next }
+            !found { next }
+            /^ *```/ { flush(); print; code = !code; next }
+            code { print; next }
+            /^ *$/ { flush(); print ""; next }
+            /^ *([-*+] |[>|#]|[0-9]+\. )/ { flush(); text = $0; next }
+            text != "" { sub(/^ +/, ""); text = text " " $0; next }
+            { text = $0 }
+            END { flush() }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error file=CHANGELOG.md::No changes found for version $version (tag $TAG)."
+            exit 1
+          fi
+          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
