@@ -1,14 +1,15 @@
 # Changelog
 
 All notable changes to this card. Every change is added under **Unreleased** as part of the same work and moves
-under a version number when that version is prepared. The section of a version is the text of its release notes.
+under a version number when that version is prepared. The release notes of a version are its section and the sections
+of all older versions since the last full release.
 
 ## Unreleased
 
 ### Repository
 
-- The description of a new GitHub release is filled in automatically from the section of its version in this file.
-  A description written by hand is kept.
+- The description of a new GitHub release is filled in automatically from this file, with the changes of all
+  versions since the last full release. A description written by hand is kept.
 
 ## 1.2.1
 

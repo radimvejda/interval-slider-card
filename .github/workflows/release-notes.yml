@@ -1,7 +1,8 @@
 name: Release notes
 
-# Fills in the empty description of a published release from the section of its version in CHANGELOG.md.
-# A pre-release tag such as v1.2.1-beta.1 uses the section of 1.2.1. A description written by hand is kept.
+# Fills in the empty description of a published release from CHANGELOG.md: the section of its version and of all
+# older versions down to the last full release. Pre-releases do not count as the last release, and a pre-release tag
+# such as v1.2.1-beta.1 uses the section of 1.2.1. A description written by hand is kept.
 
 on:
   release:
@@ -16,27 +17,38 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Copy the changelog section to the release
+      - name: Copy the changelog sections to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
           version="${TAG#v}"
           version="${version%%-*}"
+          released=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            [.[] | select(.draft or .prerelease | not) | .tag_name | ltrimstr("v") | select(contains("-") | not)]
+            | join(" ")')
           # Wrapped lines are joined, because release notes show every line break.
-          awk -v heading="## $version" '
+          if ! awk -v version="$version" -v released="$released" '
+            BEGIN { count = split(released, tags, " "); for (i = 1; i <= count; i++) last[tags[i]] = 1 }
             function flush() { if (text != "") print text; text = "" }
-            /^## / { flush(); found = ($0 == heading); next }
+            /^## / {
+              flush()
+              if ($2 == version) found = 1
+              else if (found && ($2 in last)) exit
+              current = ($2 == version)
+              if (found) print
+              next
+            }
             !found { next }
+            current && /[^ ]/ { filled = 1 }
             /^ *```/ { flush(); print; code = !code; next }
             code { print; next }
             /^ *$/ { flush(); print ""; next }
             /^ *([-*+] |[>|#]|[0-9]+\. )/ { flush(); text = $0; next }
             text != "" { sub(/^ +/, ""); text = text " " $0; next }
             { text = $0 }
-            END { flush() }
-          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            END { flush(); exit !filled }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"; then
             echo "::error file=CHANGELOG.md::No changes found for version $version (tag $TAG)."
             exit 1
           fi
