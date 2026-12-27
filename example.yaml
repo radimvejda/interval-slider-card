@@ -16,14 +16,15 @@ title: Car charging
 # layer_gap: 8                 # min. gap between layers (px), also between shortened stems and labels
 # short_stems: true            # stems of an outer layer end at the edge of their layer
 
-# Points: min and start are optional. When min is missing, start is used as the beginning of the range.
+# Points: min and max are optional. When missing, the range begins at start and ends at target.
+# The start handle needs min and the target handle needs max.
 # The min-start part is grey, the filled part runs from start to target. Position is automatic by default.
 min:
   value: 0
 start:
   entity: input_number.ev_start_soc
   current_limit: max           # start cannot go above the current value (min = not below, none = no limit)
-  # show_handle: false         # start handle (only when min is set and the entity can be controlled)
+  # show_handle: false         # start handle (needs min and an entity that can be controlled)
 current:
   entity: sensor.ev_soc
   label: Battery
@@ -39,7 +40,7 @@ target:
   entity: input_number.ev_charge_limit
   label: Target
   current_limit: min           # target cannot go below the current value
-  # show_handle: false         # without the handle the target cannot be moved
+  # show_handle: false         # target handle (needs max and an entity that can be controlled)
   entities:
     - entity: sensor.ev_target_range
       icon: mdi:map-marker-distance

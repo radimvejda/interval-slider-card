@@ -6,7 +6,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
+// úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
+const HANDLE_BOUND = { start: 'min', target: 'max' };
 const INSET = 12;
 
 const STYLES = `
@@ -65,6 +67,8 @@ const STRINGS = {
     entity_not_found: 'Entity not found',
     not_numeric: (id, state) => `${id}: value is not a number (${state})`,
     bad_range: (max, min) => `Max (${max}) must be greater than min (${min}). The handles are disabled.`,
+    handle_off: (point, bound) => `The ${point} handle is off because ${bound} is not set. Set ${bound}, or turn off "Show handle" for ${point}.`,
+    handle_needs: (bound) => `Requires ${bound}.`,
     start_value: 'Start value',
     target_value: 'Target value',
     card: 'Card',
@@ -120,6 +124,8 @@ const STRINGS = {
     entity_not_found: 'Entita nenalezena',
     not_numeric: (id, state) => `${id}: nemá číselnou hodnotu (${state})`,
     bad_range: (max, min) => `Max (${max}) musí být větší než min (${min}), ovládání je vypnuté.`,
+    handle_off: (point, bound) => `Úchyt bodu ${point} je vypnutý, protože není nastaveno ${bound}. Nastavte ${bound}, nebo u bodu ${point} vypněte „Zobrazit úchyt“.`,
+    handle_needs: (bound) => `Vyžaduje nastavené ${bound}.`,
     start_value: 'Počáteční hodnota',
     target_value: 'Cílová hodnota',
     card: 'Karta',
@@ -729,8 +735,6 @@ class IntervalSliderCard extends HTMLElement {
     c.intervals = (c.intervals || []).filter((i) => KEYS.includes(i.from) && KEYS.includes(i.to));
     this._config = c;
     this._src = Object.fromEntries(KEYS.map((k) => [k, source(c[k])]));
-    this._src.max = this._src.max || { number: 100 };
-    // min i start smí chybět (aspoň jedna z hodnot se použije jako začátek rozsahu), proto bez výchozího bodu
     this._pending = { start: null, target: null };
     this._timers = {};
     this._drag = null;
@@ -792,8 +796,12 @@ class IntervalSliderCard extends HTMLElement {
     const ignored = this._unknown.length
       ? [['warning', t.config_ignored(describe(t, this._unknown))]] : [];
     const { min, max } = this._values;
-    const range = max > min ? [] : [['warning', t.bad_range(max, min)]];
-    const list = [...missing, ...invalid, ...range, ...ignored, ...fixed];
+    // rozsah převzatý ze startu nebo cíle smí být nulový (start = cíl), nastavený min a max ne
+    const range = max > min || (max === min && !(this._src.min && this._src.max)) ? [] : [['warning', t.bad_range(max, min)]];
+    const handles = Object.entries(HANDLE_BOUND)
+      .filter(([k, bound]) => this._showHandle[k] && this._ctrl[k].info && !this._src[bound])
+      .map(([k, bound]) => ['warning', t.handle_off(t.points[k], t.points[bound])]);
+    const list = [...missing, ...invalid, ...range, ...handles, ...ignored, ...fixed];
     const key = JSON.stringify(list);
     if (key === this._alertKey) return;
     this._alertKey = key;
@@ -878,8 +886,8 @@ class IntervalSliderCard extends HTMLElement {
     const track = el('div', 'track', this._bar);
     this._segTgt = el('div', 'seg tgt', track);
     this._segCur = el('div', 'seg cur', track);
-    // úchyty: start (jen když je nastaven i min) a target; každý jde vypnout přes show_handle
-    this._hideHandle = { start: !flag(c.start.show_handle, undefined, true), target: !flag(c.target.show_handle, undefined, true) };
+    // každý úchyt jde vypnout přes show_handle
+    this._showHandle = { start: flag(c.start.show_handle, undefined, true), target: flag(c.target.show_handle, undefined, true) };
     this._thumbs = {};
     ['start', 'target'].forEach((k) => {
       const th = el('button', `thumb ${k}`, this._stage);
@@ -1001,8 +1009,10 @@ class IntervalSliderCard extends HTMLElement {
 
   _update() {
     const v = Object.fromEntries(KEYS.map((k) => [k, this._read(this._src[k])]));
-    v.max = v.max ?? 100;
-    v.min = v.min ?? v.start ?? 0; // rozsah slideru: když chybí min, převezme start
+    this._bounded = { start: v.min !== null, target: v.max !== null };
+    // rozsah slideru: chybějící min převezme start, chybějící max převezme cíl
+    v.min = v.min ?? v.start ?? 0;
+    v.max = v.max ?? v.target ?? 100;
     for (const k of ['start', 'target']) {
       if (this._pending[k] !== null && v[k] === this._pending[k]) this._pending[k] = null;
       const live = this._drag?.key === k ? this._drag.value : this._pending[k];
@@ -1308,10 +1318,9 @@ class IntervalSliderCard extends HTMLElement {
       const th = this._thumbs[key];
       const { info, range } = this._ctrl[key];
       const value = v[key];
-      // úchyt cíle se kreslí vždy (i jen informativně), úchyt startu jen u ovladatelné entity a při nastaveném min
-      const on = value !== null && !this._hideHandle[key] && (key === 'target' || (info && this._src.min));
+      const on = value !== null && this._showHandle[key] && info && this._bounded[key];
       th.style.display = on ? '' : 'none';
-      th.disabled = !info || !(v.max > v.min); // při neplatném rozsahu se nic neodesílá
+      th.disabled = !(v.max > v.min); // při neplatném rozsahu se nic neodesílá
       if (!on) return;
       Object.assign(th.style, { left: `${x}px`, top: `${barTop + barBox / 2 - h / 2}px`, height: `${h}px` });
       th.setAttribute('aria-label', this._config[key].label || this._t[`${key}_value`]);
@@ -1543,7 +1552,7 @@ const makeSchema = (config, t) => {
       sel('entity', { entity: {} }),
       sel('attribute', TEXT),
       sel('show_value', BOOL),
-      ...(handle ? [sel('show_handle', BOOL), sel('current_limit', choice(t.limits))] : []),
+      ...(handle ? [{ ...sel('show_handle', BOOL), needs: HANDLE_BOUND[name] }, sel('current_limit', choice(t.limits))] : []),
       sel('position', positions),
       group('label_group', t.groups.label, [sel('show_name', TRI), sel('label', TEXT),
         sel('label_position', choice(t.label_positions))]),
@@ -1558,7 +1567,7 @@ const makeSchema = (config, t) => {
     section('min', t.points.min, { fixed: true }),
     section('start', t.points.start, { fixed: true, handle: true }),
     section('current', t.groups.current),
-    section('target', t.points.target, { handle: true }),
+    section('target', t.points.target, { fixed: true, handle: true }),
     section('max', t.points.max, { fixed: true }),
     sel('intervals', {
       object: {
@@ -1654,7 +1663,10 @@ class IntervalSliderCardEditor extends HTMLElement {
       this._form = el('ha-form', '', this);
       this._form.addEventListener('focusout', () => this._checkThickness());
       this._form.computeLabel = (s) => this._t.labels[s.name] || s.title || s.name;
-      this._form.computeHelper = (s) => (s.name === 'height' ? layersHelp(this._config, this._t) : this._t.helpers[s.name]);
+      this._form.computeHelper = (s) => {
+        if (s.needs) return this._t.handle_needs(this._t.points[s.needs]);
+        return s.name === 'height' ? layersHelp(this._config, this._t) : this._t.helpers[s.name];
+      };
       this._form.addEventListener('value-changed', (e) => {
         e.stopPropagation();
         this._warn.hidden = true;

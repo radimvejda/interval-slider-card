@@ -30,6 +30,7 @@ Use only one of the two methods, never both.
 type: custom:interval-slider-card
 current: sensor.ev_soc
 target: input_number.ev_charge_limit
+max: 100
 intervals:
   - from: current
     to: target
@@ -42,10 +43,13 @@ A full example is in [`example.yaml`](example.yaml).
 ## Points
 
 `min`, `start`, `current`, `target` and `max` accept a number, an entity ID, or an object.
-`max` defaults to 100. When `min` is missing, `start` is used as the beginning of the range.
+`min` and `max` are optional. When `min` is missing, the range begins at `start` (or 0 without a start).
+When `max` is missing, the range ends at `target` (or 100 without a target).
 
 `start` and `target` get a draggable handle when their entity is a `number`, `input_number`,
 `climate`, `fan` or `cover`. The card writes only to these two entities.
+The `start` handle needs `min` and the `target` handle needs `max`. Without it the handle is turned off and the card
+shows a message; `show_handle: false` hides both.
 The two handles never cross: `start` stops at `target` and `target` stops at `start`.
 
 ## Card options
@@ -90,7 +94,7 @@ All entity options below, plus:
 | `position` | `auto` | `above`, `below` or `auto` |
 | `line_color` | card `line_color` | Color of the leader line |
 | `block_font_size` | | Font size of the whole block |
-| `show_handle` | true | `start` and `target` only |
+| `show_handle` | true | `start` (needs `min`) and `target` (needs `max`) only |
 | `current_limit` | `none` | `start` and `target` only: `min` or `max` keeps the handle on one side of the current value |
 
 ## Interval options
@@ -124,6 +128,10 @@ An entity is an entity ID or an object.
 
 A key with a single-letter typo is corrected and reported on the card. Any other unknown key is kept
 in the configuration, ignored, and reported.
+
+## Changes
+
+See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 

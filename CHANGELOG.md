@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to this card. Every change is added under **Unreleased** as part of the same work and moves
+under a version number when that version is prepared. The section of a version is the text of its release notes.
+
+## Unreleased
+
+## 1.2.0
+
+### Changed
+
+- The target handle needs `max`, just as the start handle needs `min`. Without it the handle is turned off
+  and the card shows a message. The start handle now shows this message too.
+- `max` is optional in the same way as `min`: when it is missing, the range ends at `target`, and no `max` label is
+  shown. It no longer defaults to 100, except when there is no target either.
+- The target handle is shown only for an entity the card can control, same as the start handle. A sensor or a fixed
+  number no longer gets a handle that cannot be moved.
+- An equal start and target no longer cause a range warning when `min` or `max` is not set.
+
+### Added
+
+- Visual editor: a fixed value can be entered for the target, same as for the start, and `Show handle` says which
+  point it requires.
+
+### Update your configuration
+
+- If you use a target without `max`, add `max: 100` to keep the previous range and the target handle.
+- If you use a controllable start without `min`, set `min`, or set `show_handle: false` on the start to hide the message.
+
+## 1.1.0
+
+### Added
+
+- English localization of the visual editor and card messages. The card follows the language set in Home Assistant:
+  Czech stays in Czech, any other language uses English.
+
+## 1.0.1
+
+First public release.
+
+- Slider with up to five points: min, start, current, target and max
+- Draggable start and target handles
+- Labelled intervals between any two points, each showing any number of entities
+- Automatic label placement above or below the slider
+- Colors and icons follow the Home Assistant theme
+- Visual editor (Czech only)
