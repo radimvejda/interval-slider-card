@@ -1,0 +1,65 @@
+type: custom:interval-slider-card
+title: Nabíjení auta
+# current_color: green         # výchozí barva jako slider v Tile kartě; jinak název barvy HA, hex nebo rgb(...)
+# target_color: blue           # i barva úchytu
+# bar_height: 40               # tloušťka v px: 2-8 = úzký slider, 20-80 = široký, prázdné = široký podle motivu
+# state_color: false           # ikony šedé; výchozí jsou barevné podle stavu (lze i u jednotlivé entity)
+# show_icon: false             # skrýt ikony
+# show_name: true              # popisky podle názvu entity (lze i u jednotlivé entity)
+# theme: muj_motiv             # motiv jen pro tuto kartu
+# tap_action: { action: navigate, navigation_path: /lovelace/auto }  # klepnutí na prázdné místo karty
+# font_size: 14                # výchozí velikost písma všech bloků
+# line_color: expected         # expected (výchozí) | fulfilled | out-of-range – barvy slideru; nebo jakákoli barva
+# keep_height: true            # karta se jen zvětšuje, okolní karty neposkakují
+# min_height: 320              # minimální výška karty (px)
+# height: 280                  # pevná výška (px): popisky se zkracují a skrývají, aby se vešly
+# layer_gap: 8                 # min. mezera mezi vrstvami (px), i mezera zkrácených svislic od popisků
+# short_stems: true            # svislice vnější vrstvy končí u hrany svého patra
+
+# Body: min a start smí chybět (aspoň jeden z nich je potřeba, druhý se použije jako začátek rozsahu).
+# Úsek min–start je šedý, vyplněná část jde od startu po cíl. Umístění je ve výchozím stavu automatické.
+min:
+  value: 0
+start:
+  entity: input_number.ev_start_soc
+  current_limit: max           # start nesmí nad aktuální hodnotu (min = nesmí pod, none = bez omezení)
+  # show_handle: false         # úchyt startu (jen při nastaveném min a ovladatelné entitě)
+current:
+  entity: sensor.ev_soc
+  label: Baterie
+  label_position: inline       # popisek vedle hodnoty (above = nad)
+  # show_value: false          # skryje jen hlavní hodnotu, další entity zůstanou
+  entities:
+    - entity: sensor.ev_range
+      name: Dojezd
+      font_size: 12            # velikost písma hodnoty (číslo = px, nebo např. 0.9em)
+      color: teal
+      tap_action: { action: navigate, navigation_path: "/history?entity_id=sensor.ev_range" }
+target:
+  entity: input_number.ev_charge_limit
+  label: Cíl
+  current_limit: min           # cíl nesmí pod aktuální hodnotu
+  # show_handle: false         # bez úchytu cíl nejde posouvat
+  entities:
+    - entity: sensor.ev_target_range
+      icon: mdi:map-marker-distance
+max:
+  value: 100
+
+intervals:
+  - from: start
+    to: current
+    entities:
+      - { entity: sensor.ev_session_energy, name: Nabito }
+      - { entity: sensor.ev_session_cost, name: Cena, show_icon: false }
+  - from: current
+    to: target
+    entities:
+      - { entity: sensor.ev_remaining_energy, name: Zbývá }
+      - { entity: sensor.ev_time_to_target, name: Čas }
+  - from: min
+    to: max
+    label: Celé rozpětí
+    position: above            # above | below | auto (výchozí)
+    entities:
+      - { entity: sensor.ev_time_to_full, name: Čas do plna }

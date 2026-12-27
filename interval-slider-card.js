@@ -1,0 +1,1650 @@
+/**
+ * Interval slider (interval-slider-card): slider s body min / start / current / target / max
+ * a s popisky bodů a intervalů.
+ *
+ * Copyright (C) 2026 radimvejda
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+const KEYS = ['min', 'start', 'current', 'target', 'max'];
+const VERSION = '1.0.1';
+const INSET = 12;
+
+const STYLES = `
+ha-card{display:block;box-sizing:border-box;padding:16px;overflow:hidden}
+/* pevná výška: nejdřív se zkracují a mizí názvy a popisky, potom hodnoty a nakonec další řádky */
+.stage.fit1 .name,.stage.fit1 .caption{max-width:80px}
+.stage.fit2 .name,.stage.fit2 .caption{max-width:36px}
+.stage.fit3 .name,.stage.fit3 .caption{display:none}
+.stage.fit4 .value{max-width:52px}
+.stage.fit5 .row~.row{display:none}
+.title{font-size:var(--ha-card-header-font-size,20px);margin-bottom:8px}
+.stage{position:relative;width:100%}
+svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+line{stroke:var(--rsc-line);stroke-width:1}
+.bar{position:absolute;left:${INSET}px;right:${INSET}px;height:var(--rsc-box);touch-action:pan-y}
+.track{position:absolute;left:0;right:0;top:50%;height:var(--rsc-track);transform:translateY(-50%);border-radius:var(--rsc-radius);overflow:hidden}
+.track::before{content:'';position:absolute;inset:0;background:var(--rsc-bg);opacity:var(--rsc-bg-opacity)}
+.seg{position:absolute;top:0;bottom:0;border-radius:var(--rsc-seg-radius)}
+.seg.cur{background:var(--rsc-current)}
+.seg.tgt{background:color-mix(in srgb,var(--rsc-target) calc(var(--control-slider-background-opacity,.2) * 100%),var(--ha-card-background,var(--card-background-color,#fff)))}
+.block{position:absolute;z-index:1;width:max-content;max-width:100%;box-sizing:border-box;text-align:center;line-height:1.3;
+  padding:0 3px;display:flex;flex-direction:column;align-items:center;font-size:var(--rsc-font,14px);background:var(--ha-card-background,var(--card-background-color,#fff))}
+.caption{font-size:.85em;color:var(--secondary-text-color)}
+.row{display:flex;gap:4px;align-items:center;justify-content:center;width:max-content;max-width:100%;min-width:0;min-height:20px;box-sizing:border-box;border:0;background:none;
+  padding:0 1px;font:inherit;font-size:inherit;color:var(--primary-text-color);white-space:nowrap;border-radius:4px;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+button.row{cursor:pointer}
+button.row:hover{background:var(--secondary-background-color)}
+.row:focus-visible,.thumb:focus-visible{outline:2px solid var(--primary-color)}
+.icon{display:flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;overflow:hidden;line-height:0;
+  --mdc-icon-size:16px;color:var(--secondary-text-color)}
+state-badge.icon{line-height:16px;border-radius:50%;color:var(--state-icon-color,#44739e)}
+.icon>*{display:flex;flex:none;width:16px;height:16px;--mdc-icon-size:16px}
+.name,.value{min-width:0;padding:4px 0;margin:-4px 0;white-space:nowrap}
+.name{color:var(--secondary-text-color);font-size:.85em;flex:0 10 auto;overflow:hidden;text-overflow:ellipsis}
+.value{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+.caption{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* střed textu (ne řádku) na jedné lince s ikonou, kde to prohlížeč umí */
+@supports (text-box:trim-both cap alphabetic){.name,.value{text-box:trim-both cap alphabetic}}
+.thumb:disabled{pointer-events:none;cursor:default}
+.alerts{display:flex;flex-direction:column;gap:4px}
+.alerts:not(:empty){margin-bottom:8px}
+.thumb{position:absolute;z-index:2;width:44px;margin-left:-22px;border:0;background:none;padding:0;cursor:ew-resize;
+  touch-action:none;border-radius:8px;display:flex;align-items:center;justify-content:center}
+.thumb::after{content:'';flex:none}
+.wide .thumb::after{width:4px;height:calc(var(--rsc-box) * .5);border-radius:2px;background:#fff}
+.wide .thumb.target::after{box-shadow:0 0 0 1px var(--rsc-target)}
+.thin .thumb.start::after{background:var(--rsc-start)}
+.thin .thumb::after{width:var(--rsc-hsize);height:var(--rsc-hsize);border-radius:50%;background:var(--rsc-thumb)}
+`;
+
+const cssSize = (v) => (isNum(v) ? `${v}px` : v);
+const pickPos = (v, d) => (['above', 'below', 'auto'].includes(v) ? v : d);
+const el = (tag, cls, parent) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const isNum = (v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v));
+
+const toItem = (v) => (typeof v === 'string' ? { entity: v } : v);
+/** 42 | "sensor.x" | {value, entity, attribute, ..., entities} */
+const toPoint = (p) => {
+  if (p === undefined || p === null || p === '') return {};
+  if (isNum(p)) return { value: Number(p) };
+  if (typeof p === 'string') return { entity: p };
+  return { ...p, ...(p.entities && { entities: p.entities.map(toItem) }) };
+};
+/* ---------- kontrola konfigurace: drobné překlepy se opraví, neznámé volby se jen ohlásí ---------- */
+const ACTIONS = ['tap_action', 'hold_action', 'double_tap_action'];
+const ENTRY_KEYS = ['entity', 'name', 'attribute', 'unit', 'icon', 'show_icon', 'state_color', 'show_name', 'font_size',
+  'font_weight', 'color', 'name_font_size', 'name_color', ...ACTIONS];
+const POINT_KEYS = [...ENTRY_KEYS, 'value', 'label', 'label_position', 'show_value', 'show_handle', 'current_limit',
+  'block_font_size', 'line_color', 'position', 'entities'];
+const INTERVAL_KEYS = ['from', 'to', 'label', 'line_color', 'block_font_size', 'position', 'entities'];
+const CARD_KEYS = ['title', ...KEYS, 'intervals', 'unit', 'step', 'bar_height', 'current_color', 'target_color', 'line_color',
+  'font_size', 'layer_gap', 'short_stems', 'state_color', 'show_icon', 'show_name', 'theme', 'keep_height',
+  'min_height', 'height', ...ACTIONS];
+// volby, které mají smysl jen u bodů s úchytem
+const HANDLE_KEYS = ['show_handle', 'current_limit'];
+// volby, které do konfigurace karet přidává sám Home Assistant
+const HA_KEYS = ['type', 'view_layout', 'layout_options', 'grid_options', 'visibility', 'card_mod'];
+const ENUMS = { position: ['above', 'below', 'auto'], current_limit: ['none', 'min', 'max'], label_position: ['above', 'inline'] };
+
+// vzdálenost dvou slov včetně prohození sousedních písmen
+const distance = (a, b) => {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+};
+// opraví se jen jednoznačný překlep o jeden znak; cokoli vzdálenějšího by mohlo znamenat něco jiného
+const closest = (word, list) => {
+  const w = String(word).trim().toLowerCase().replace(/[-\s]/g, '_');
+  if (list.includes(w)) return w;
+  const near = list.filter((c) => distance(w, c) <= 1);
+  return near.length === 1 ? near[0] : undefined;
+};
+
+// neznámé volby i hodnoty v konfiguraci zůstávají (uložení v editoru je nesmaže), karta je nepoužije
+const sanitize = (config) => {
+  const notes = [];
+  const unknown = [];
+  const fixValue = (value, allowed, where) => {
+    if (value === undefined || allowed.includes(value)) return value;
+    const best = closest(value, allowed);
+    if (best) notes.push(`${where}: hodnota „${value}“ opravena na „${best}“`);
+    else unknown.push(`${where}: hodnota „${value}“`);
+    return best ?? value;
+  };
+  const fix = (obj, known, where) => {
+    const out = {};
+    for (const [key, value] of Object.entries(obj)) {
+      const best = known.includes(key) ? key : closest(key, known);
+      if (best === key) {
+        out[key] = value;
+      } else if (best && !(best in obj)) {
+        out[best] = value;
+        notes.push(`${where}: „${key}“ opraveno na „${best}“`);
+      } else {
+        out[key] = value;
+        unknown.push(`${where}: „${key}“`);
+      }
+    }
+    for (const [key, allowed] of Object.entries(ENUMS)) {
+      if (key in out && known.includes(key)) out[key] = fixValue(out[key], allowed, `${where}, ${key}`);
+    }
+    return out;
+  };
+  const entries = (list, where) => list.map((e) => (e && typeof e === 'object' ? fix(e, ENTRY_KEYS, where) : e));
+  const point = (p, where) => {
+    if (!p || typeof p !== 'object') return p;
+    const out = fix(p, POINT_KEYS, where);
+    if (where !== 'start' && where !== 'target') {
+      for (const key of HANDLE_KEYS.filter((x) => x in out)) unknown.push(`${where}: „${key}“ (jen u startu a cíle)`);
+    }
+    if (out.entities) out.entities = entries(out.entities, `${where}, entity`);
+    return out;
+  };
+
+  const out = fix(config, [...CARD_KEYS, ...HA_KEYS], 'Karta');
+  KEYS.forEach((k) => { if (k in out) out[k] = point(out[k], k); });
+  if (Array.isArray(out.intervals)) {
+    out.intervals = out.intervals.map((raw, n) => {
+      const where = `Interval ${n + 1}`;
+      const i = fix(raw, INTERVAL_KEYS, where);
+      if ('from' in i) i.from = fixValue(i.from, KEYS, `${where}, from`);
+      if ('to' in i) i.to = fixValue(i.to, KEYS, `${where}, to`);
+      if (i.entities) i.entities = entries(i.entities, `${where}, entity`);
+      return i;
+    });
+  }
+  return { config: out, notes, unknown };
+};
+const normalize = (config) => {
+  const c = { ...config };
+  KEYS.forEach((k) => { c[k] = toPoint(config[k]); });
+  if (config.intervals) {
+    c.intervals = config.intervals.map((i) => ({ ...i, entities: (i.entities || []).map(toItem) }));
+  }
+  return c;
+};
+const source = (p) => {
+  if (p.entity) return { entity: p.entity, attribute: p.attribute };
+  return isNum(p.value) ? { number: Number(p.value) } : null;
+};
+// jako v ostatních kartách HA: název barvy motivu, hex / rgb(...) nebo pole [r, g, b]
+const THEME_COLORS = new Set(['primary', 'accent', 'disabled', 'red', 'pink', 'purple', 'deep-purple', 'indigo',
+  'blue', 'light-blue', 'cyan', 'teal', 'green', 'light-green', 'lime', 'yellow', 'amber', 'orange',
+  'deep-orange', 'brown', 'light-grey', 'grey', 'dark-grey', 'blue-grey', 'black', 'white']);
+// zapnuto/vypnuto: nastavení entity má přednost před nastavením karty
+const flag = (own, card, fallback) => {
+  const v = own === undefined || own === '' || own === 'inherit' ? card : own;
+  if (v === undefined || v === '' || v === 'inherit') return fallback;
+  return !(v === false || v === 'no' || v === 'false');
+};
+// state-badge HA načítá až s některými kartami, proto se o něj v případě potřeby požádá
+let badgeRequested = false;
+const loadStateBadge = () => {
+  if (badgeRequested || customElements.get('state-badge') || !window.loadCardHelpers) return;
+  badgeRequested = true;
+  window.loadCardHelpers().then((h) => h.createCardElement({ type: 'entities', entities: [] }));
+};
+// barvy, které používá sám slider; nabízejí se v editoru vedle standardních barev HA
+const SLIDER_FILL = 'var(--control-slider-color, var(--state-icon-color, #44739e))';
+const tint = (c) => `color-mix(in srgb, ${c} calc(var(--control-slider-background-opacity, .2) * 100%), var(--ha-card-background, var(--card-background-color, #fff)))`;
+const SLIDER_COLORS = {
+  fulfilled: 'var(--rsc-current)', // vyplněná část (start → aktuální)
+  expected: tint('var(--rsc-target)'), // očekávaný úsek (aktuální → cíl)
+  'out-of-range': tint('var(--rsc-bg)'), // mimo rozsah (podklad)
+};
+// barva samotného slideru nemůže odkazovat sama na sebe
+const ownColor = (c) => (c in SLIDER_COLORS ? undefined : color(c));
+const color = (c) => {
+  if (SLIDER_COLORS[c]) return SLIDER_COLORS[c];
+  if (Array.isArray(c)) return `rgb(${c.join(',')})`;
+  return THEME_COLORS.has(c) ? `var(--${c}-color, ${c})` : c;
+};
+
+/* ---------- rozložení popisků: čistá geometrie bez DOM, aby šlo zkoušet víc variant ---------- */
+const GAP = 16; // mezera mezi sliderem a prvním patrem
+const bounds = (b) => [b.c - b.w / 2, b.c + b.w / 2];
+const collide = (a, b) => {
+  const [al, ar] = bounds(a);
+  const [bl, br] = bounds(b);
+  return al - 2 < br && bl - 2 < ar;
+};
+
+const makeCtx = (W, v, config, barBox, NI) => {
+  const span = v.max - v.min || 1;
+  const pct = (x) => clamp((x - v.min) / span, 0, 1);
+  const OVER = 7; // blok přesahuje svislici o přesah textu 3 px + odsazení bloku 4 px
+  return {
+    W, pct, barBox, OVER,
+    X: (x) => INSET + pct(x) * (W - 2 * INSET),
+    PAD: 4, // odsazení popisku zarovnaného ke kraji intervalu
+    LIFT: 4, // mezera mezi čárou a popiskem vysunutým nad čáru
+    MINW: 56, // užší zkrácený popisek min/max se raději skryje
+    SPACE: 6, // minimální mezera mezi popisky current a target
+    // NI = polovina výšky nejvyššího popisku intervalu (měří se u všech, aby vzdálenosti nezávisely na tom, co je právě vidět)
+    NI,
+    // první čára: tak daleko, aby popisek vystředěný na čáře měl od slideru 8 px
+    N0: Math.max(0, NI + 8 - GAP),
+    LG: Math.max(0, Number(config.layer_gap ?? 8)), // minimální mezera mezi vrstvami
+    short: !!config.short_stems,
+    WALL_L: INSET - OVER, // popisky nepřesahují konce slideru o víc než přesah
+    WALL_R: W - INSET + OVER,
+  };
+};
+
+// přípustný rozsah levé hrany bloku: svislice (kotva x) musí zůstat uvnitř bloku
+const feasible = (ctx, b, x) => {
+  const lo = Math.max(ctx.WALL_L, x - b.w + ctx.OVER);
+  const hi = Math.min(ctx.WALL_R - b.w, x - ctx.OVER);
+  if (lo <= hi) return [lo, hi];
+  const c = clamp(x - b.w / 2, 0, Math.max(0, ctx.W - b.w));
+  return [c, c];
+};
+
+const placeBlock = (ctx, b) => {
+  const [lo, hi] = feasible(ctx, b, b.mid);
+  b.c = clamp(b.mid - b.w / 2, lo, hi) + b.w / 2;
+  b.c0 = b.c; // poloha bez kolizí
+};
+
+const lessCost = (a, b) => {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i];
+  }
+  return false;
+};
+
+/**
+ * Hledá nejlepší rozložení: strany položek s position: auto (body i intervaly najednou) a varianty
+ * umisťování. Nejdřív projde kombinace stran se základní variantou, pak na nejlepších kombinacích
+ * zkusí ostatní varianty. Výsledek se pamatuje podle klíče (polohy a rozměry popisků); při změně dat
+ * zůstane předchozí řešení, dokud není nové znatelně lepší, aby popisky neposkakovaly.
+ */
+const solveLayout = (items, evaluate, variants, cache, key) => {
+  const other = { above: 'below', below: 'above' };
+  items.forEach((b) => { b.side = b.pos === 'auto' ? b.def : b.pos; });
+  const autos = items.filter((b) => b.pos === 'auto');
+  const set = (flips) => autos.forEach((b, i) => { b.side = flips[i] ? other[b.def] : b.def; });
+  if (cache.key === key) {
+    set(cache.flips);
+    return cache.variant;
+  }
+  const run = (flips, variant) => {
+    set(flips);
+    return { flips, variant, c: evaluate(variant) };
+  };
+  const tried = [];
+  if (autos.length <= 10) {
+    const pop = (m) => m.toString(2).split('1').length - 1;
+    // při shodě vyhrává výchozí strana a co nejméně přehození (nejdřív se přehazují položky na konci)
+    const masks = [...Array(1 << autos.length).keys()].sort((a, b) => pop(a) - pop(b) || b - a);
+    masks.forEach((m) => tried.push(run(autos.map((_, i) => (m >> i) & 1), variants[0])));
+  } else {
+    // mnoho auto položek: přehazování po jedné i po dvojicích, dokud se cena zlepšuje
+    const moves = [];
+    autos.forEach((_, i) => {
+      moves.push([i]);
+      for (let j = i + 1; j < autos.length; j++) moves.push([i, j]);
+    });
+    tried.push(run(autos.map(() => 0), variants[0]));
+    for (let improved = true, pass = 0; improved && pass < 4; pass++) {
+      improved = false;
+      for (const move of moves) {
+        const last = tried[tried.length - 1];
+        const next = [...last.flips];
+        move.forEach((i) => { next[i] ^= 1; });
+        const r = run(next, variants[0]);
+        if (lessCost(r.c, last.c)) {
+          tried.push(r);
+          improved = true;
+        }
+      }
+    }
+  }
+  tried.sort((a, b) => (lessCost(a.c, b.c) ? -1 : lessCost(b.c, a.c) ? 1 : 0));
+  let best = tried[0];
+  for (const t of tried.slice(0, 24)) {
+    for (const variant of variants.slice(1)) {
+      const r = run(t.flips, variant);
+      if (lessCost(r.c, best.c)) best = r;
+    }
+  }
+  if (cache.flips && cache.flips.length === autos.length) {
+    const prev = run(cache.flips, cache.variant);
+    if (prev.c[0] <= best.c[0] && prev.c[1] <= best.c[1] + 6) best = prev;
+  }
+  set(best.flips);
+  Object.assign(cache, { key, flips: best.flips, variant: best.variant });
+  return best.variant;
+};
+
+/**
+ * Kolize bodů na jedné straně. Body start, current a target (priorita) se vždy ukážou a plynule se
+ * odsouvají od sebe, každý jen tolik, kolik je třeba. Min a max se nejdřív zkrátí na zbývající místo
+ * a když je ho málo, skryjí. Vrací skryté body.
+ */
+const PRIORITY = ['start', 'current', 'target'];
+
+/**
+ * Odsune sousední popisky od sebe tak, aby se nepřekrývaly (mezera SPACE) a součet čtverců posunů ze
+ * středů byl nejmenší. Je to izotonická regrese (PAVA): každý popisek se posune jen o nutné minimum,
+ * prostřední zůstane uprostřed a krajní se vysunou do stran. Popisky jsou seřazené podle polohy.
+ */
+const spread = (ctx, pri) => {
+  if (pri.length < 2) return;
+  const s = [0];
+  pri.slice(1).forEach((b, i) => s.push(s[i] + (pri[i].w + b.w) / 2 + ctx.SPACE));
+  const merged = [];
+  pri.forEach((b, i) => {
+    merged.push({ sum: b.c - s[i], n: 1, from: i, to: i });
+    for (let m = merged.length; m > 1; m = merged.length) {
+      const [p1, p2] = [merged[m - 2], merged[m - 1]];
+      if (p1.sum / p1.n <= p2.sum / p2.n) break;
+      merged.splice(m - 2, 2, { sum: p1.sum + p2.sum, n: p1.n + p2.n, from: p1.from, to: p2.to });
+    }
+  });
+  merged.forEach((m) => {
+    for (let i = m.from; i <= m.to; i++) pri[i].c = m.sum / m.n + s[i];
+  });
+  // řetěz nesmí přesáhnout okraje karty
+  const first = pri[0];
+  const last = pri[pri.length - 1];
+  const shift = first.c - first.w / 2 < 0 ? -(first.c - first.w / 2) : Math.min(0, ctx.W - (last.c + last.w / 2));
+  pri.forEach((b) => { b.c += shift; });
+};
+const resolvePoints = (ctx, points) => {
+  const { MINW } = ctx;
+  const hidden = new Set();
+  const squeeze = (p, q) => {
+    const [pl, pr] = bounds(p);
+    const [ql, qr] = bounds(q);
+    const toLeft = p.mid <= q.mid;
+    const avail = toLeft ? ql - 4 - pl : pr - qr - 4;
+    const left = toLeft ? pl : pr - avail;
+    if (avail < MINW || p.mid < left + 4 || p.mid > left + avail - 4) return false;
+    p.maxW = avail;
+    p.w = avail;
+    p.c = toLeft ? pl + p.w / 2 : pr - p.w / 2;
+    return true;
+  };
+  for (const sd of ['above', 'below']) {
+    const on = points.filter((p) => p.side === sd);
+    const pri = on.filter((p) => PRIORITY.includes(p.key)).sort((a, b) => a.mid - b.mid);
+    spread(ctx, pri);
+    for (const p of on.filter((o) => !PRIORITY.includes(o.key))) {
+      for (const q of pri) {
+        if (collide(p, q) && !squeeze(p, q)) {
+          hidden.add(p);
+          break;
+        }
+      }
+    }
+  }
+  return hidden;
+};
+
+/**
+ * Umístění do pater (vrstev) nad / pod sliderem. Strany jsou už určené (item.side).
+ * Intervaly se osazují od nejširších k nejužším. Popisek intervalu:
+ *  1. vejde se mezi svislice: na střed na čáru
+ *  2. úzký: nad čárou na střed, a když koliduje s jinými texty, posune se jen tolik, kolik je nutné
+ *     (stejně jako popisky bodů); nejdál ke kraji intervalu
+ *  3. nejde-li to, další patro
+ * Varianty, mezi kterými se vybírá podle ceny:
+ *  nest  - vnější (obalující) interval je dál od slideru než to, co obaluje; bez nest se pořadí může prohodit
+ *  tight - popisek se smí posunout do strany jen málo, jinak jde do dalšího patra
+ *  far   - úzký interval smí popisek vysunout nad texty sousedů místo přechodu do dalšího patra
+ * Cena je v pixelech: výška karty + čtverce posunů popisků do stran / 20 + čtverce vysunutí nad čáru / 20
+ * + 6 za každé prohozené pořadí vnoření + 2 za každé patro navíc.
+ */
+const arrange = (ctx, points, intervals, { far = false, nest = true, tight = false } = {}) => {
+  const { W, PAD, LIFT, N0, NI, LG, SPACE, WALL_L, WALL_R } = ctx;
+  const lanesBy = { above: [], below: [] };
+  // každá varianta začíná z výchozích poloh, jinak by ji ovlivnily posuny z předchozí
+  intervals.forEach((i) => {
+    i.mode = null;
+    placeBlock(ctx, i);
+  });
+
+  // Části prvku: čára intervalu (L), pevný text (T), pohyblivý text nad čárou (M), vysunutý text (F).
+  // Kolize: překrývající se pevné texty, čáry intervalů navzájem a čára intervalu s textem bodu.
+  // Text přes čáru sousedního intervalu nevadí. Pohyblivé popisky (M) se rozmisťují v solveLane.
+  const ov = (a, b) => a.l < b.r - 1 && b.l < a.r - 1;
+  const pclash = (x, y) => {
+    if (x.k === 'M' || y.k === 'M') return false;
+    if (x.k === 'F' || y.k === 'F') {
+      return ov(x, y) && ((x.k === 'F' && y.k === 'F') || (x.k === 'T' && !x.iv) || (y.k === 'T' && !y.iv));
+    }
+    return ov(x, y) && !(x.k !== y.k && x.iv && y.iv);
+  };
+  const clash = (o, c) => o.parts.some((x) => c.parts.some((y) => pclash(x, y)));
+  const modesFor = (b) => {
+    if (b.kind === 'point') return [{ mode: 'p', tl: b.l, tr: b.r, parts: [{ k: 'T', l: b.l, r: b.r, iv: false }] }];
+    const [bl, br] = bounds(b);
+    const mk = (mode, k) => ({
+      mode, tl: bl, tr: br,
+      parts: [{ k: 'L', l: b.x1, r: b.x2, iv: true }, { k, l: bl, r: br, iv: true }],
+    });
+    if (b.fits) return [mk('a', 'T')];
+    return far ? [mk('lift', 'M'), mk('far', 'F')] : [mk('lift', 'M')];
+  };
+
+  /**
+   * Rozmístí pohyblivé popisky úzkých intervalů v jednom patře: každý začíná na středu, a když koliduje
+   * s pevným textem nebo se sousedem, posune se jen o nutnou vzdálenost, nejdál ke kraji svého intervalu.
+   * Vrací Map(popisek -> levá hrana), nebo null, když to nejde.
+   */
+  const SP = 4;
+  const solveLane = (items) => {
+    const lifted = items.filter((b) => b.mode === 'lift').sort((a, b) => a.mid - b.mid).map((b) => {
+      let lo = Math.max(WALL_L, b.x2 - PAD - b.w);
+      let hi = Math.min(WALL_R - b.w, b.x1 + PAD);
+      if (lo > hi) lo = hi = clamp(b.mid - b.w / 2, 0, Math.max(0, W - b.w));
+      const ideal = clamp(b.mid - b.w / 2, lo, hi);
+      if (tight) {
+        lo = Math.max(lo, ideal - 8);
+        hi = Math.min(hi, ideal + 8);
+      }
+      return { b, w: b.w, lo, hi, ideal, p: ideal };
+    });
+    if (!lifted.length) return new Map();
+    const fixed = items.filter((b) => b.kind === 'point' || b.mode === 'a')
+      .map((b) => (b.kind === 'point' ? { l: b.l, r: b.r } : { l: b.tl, r: b.tr }));
+    const hits = (L, o) => L.p < o.r + SP - 0.01 && o.l - SP < L.p + L.w - 0.01;
+    for (let it = 0; it < 24; it++) {
+      let changed = false;
+      for (const L of lifted) {
+        for (const o of fixed) {
+          if (!hits(L, o)) continue;
+          const opts = [o.l - SP - L.w, o.r + SP].filter((x) => x >= L.lo - 0.01 && x <= L.hi + 0.01);
+          if (!opts.length) return null;
+          L.p = opts.reduce((a, c) => (Math.abs(a - L.p) <= Math.abs(c - L.p) ? a : c));
+          changed = true;
+        }
+      }
+      for (let i = 0; i < lifted.length - 1; i++) {
+        const a = lifted[i];
+        const c = lifted[i + 1];
+        const need = a.p + a.w + SPACE - c.p;
+        if (need <= 0.01) continue;
+        const ca = a.p - a.lo;
+        const cc = c.hi - c.p;
+        if (ca + cc < need - 0.01) return null;
+        let sa = Math.min(need / 2, ca);
+        let sc = Math.min(need / 2, cc);
+        const rest = need - sa - sc;
+        if (rest > 0) {
+          const ea = Math.min(rest, ca - sa);
+          sa += ea;
+          sc += Math.min(rest - ea, cc - sc);
+        }
+        a.p -= sa;
+        c.p += sc;
+        changed = true;
+      }
+      if (!changed) break;
+    }
+    const ok = lifted.every((L, i) => L.p >= L.lo - 0.01 && L.p <= L.hi + 0.01 && !fixed.some((o) => hits(L, o))
+      && (i === lifted.length - 1 || L.p + L.w + SPACE <= lifted[i + 1].p + 0.01));
+    return ok ? new Map(lifted.map((L) => [L.b, [L.p, L.ideal]])) : null;
+  };
+  const apply = (map) => map.forEach(([p, ideal], b) => {
+    b.tl = p;
+    b.tr = p + b.w;
+    b.c = p + b.w / 2;
+    b.c0 = ideal + b.w / 2;
+  });
+
+  const isInside = (o, b) => o.x1 >= b.x1 - 1 && o.x2 <= b.x2 + 1 && o.x2 - o.x1 < b.x2 - b.x1 - 0.5;
+  const placedIv = (sd) => intervals.filter((o) => o.mode && o.side === sd);
+  const find = (b, sd) => {
+    const inner = nest && b.kind === 'span' ? placedIv(sd).filter((o) => isInside(o, b)) : [];
+    for (let i = Math.max(b.floor || 0, inner.length ? Math.max(...inner.map((o) => o.lane)) + 1 : 0); ; i++) {
+      const lane = lanesBy[sd][i] || [];
+      for (const m of modesFor(b)) {
+        if (lane.some((o) => clash(o, m))) continue;
+        Object.assign(b, { mode: m.mode, tl: m.tl, tr: m.tr }); // dočasně kvůli kontrole pohyblivých popisků
+        const pos = solveLane([...lane, b]);
+        b.mode = null;
+        if (pos) return { sd, lane: i, m, pos };
+      }
+    }
+  };
+  const commit = (b, best) => {
+    Object.assign(b, { mode: best.m.mode, tl: best.m.tl, tr: best.m.tr, parts: best.m.parts, side: best.sd, lane: best.lane });
+    (lanesBy[best.sd][best.lane] = lanesBy[best.sd][best.lane] || []).push(b);
+    if (best.pos) apply(best.pos);
+  };
+  const remove = (b) => {
+    const lane = lanesBy[b.side][b.lane];
+    lane.splice(lane.indexOf(b), 1);
+    b.mode = null;
+  };
+  const placeItem = (b) => {
+    commit(b, find(b, b.side));
+    // širší (vnější) interval je vždy dál od slideru než intervaly, které obaluje
+    for (const o of nest ? placedIv(b.side) : []) {
+      if (isInside(b, o) && o.lane <= b.lane) {
+        remove(o);
+        placeItem(o);
+      }
+    }
+  };
+
+  // body jsou vždy v prvním patře u slideru, takže na jedné straně mají stejnou vzdálenost od slideru
+  points.forEach((p) => commit(p, { sd: p.side, lane: 0, m: modesFor(p)[0] }));
+  // nejnižší patro intervalu = hloubka vnoření mezi intervaly téže strany
+  for (const sd of ['above', 'below']) {
+    const items = intervals.filter((b) => b.side === sd).sort((a, b) => (a.x2 - a.x1) - (b.x2 - b.x1));
+    items.forEach((b) => {
+      const kids = items.filter((o) => o !== b && isInside(o, b));
+      b.floor = nest && kids.length ? 1 + Math.max(...kids.map((o) => o.floor)) : 0;
+    });
+  }
+  [...intervals].sort((a, b) => (b.x2 - b.x1) - (a.x2 - a.x1)).forEach(placeItem);
+
+  // rozměry pater: N = vzdálenost vodorovných čar od hrany patra, H = celková výška patra.
+  // Popisky jsou vždy vystředěné na čáře (nebo nad ní); vyšší popisek si vyžádá delší svislici.
+  const layout = (name) => {
+    const lanes = lanesBy[name].filter((l) => l && l.length);
+    const dims = lanes.map((lane, n) => {
+      const hasIv = lane.some((b) => b.kind === 'span');
+      const pts = lane.filter((b) => b.kind === 'point');
+      let N = hasIv ? (n === 0 ? N0 : NI) : 0;
+      // sdílená vrstva: střed popisku bodu leží na úrovni vodorovné čáry intervalu
+      if (hasIv && pts.length) N = Math.max(N, ...pts.map((p) => p.h / 2));
+      // vysunutý popisek: nad všechny sousední texty v téže vrstvě, které se s ním překrývají vodorovně
+      lane.filter((b) => b.mode === 'far').forEach((b) => {
+        const reach = lane.filter((o) => o.kind === 'span' && o.mode !== 'far' && o.tl < b.tr && b.tl < o.tr)
+          .map((o) => (o.mode === 'a' ? o.h / 2 : LIFT + o.h));
+        b.off = Math.max(LIFT, ...reach) + 4;
+      });
+      const H = Math.max(...lane.map((b) => {
+        if (b.kind === 'point') return hasIv ? N + b.h / 2 : b.h;
+        return b.mode === 'a' ? N + b.h / 2 : N + (b.mode === 'far' ? b.off : LIFT) + b.h; // 'a' na čáře, ostatní nad čárou
+      }));
+      return { N, H, hasIv };
+    });
+    const extent = lanes.length ? GAP + dims.reduce((t, d) => t + d.H, 0) + LG * (lanes.length - 1) + 2 : 8;
+    return { lanes, dims, extent };
+  };
+  const above = layout('above');
+  const below = layout('below');
+  const placed = intervals.filter((b) => b.mode);
+  // posun do stran oproti poloze bez kolizí (u intervalů nad čárou a u bodů start, current, target)
+  const shifted = [...placed.filter((b) => b.mode === 'lift'), ...points.filter((p) => PRIORITY.includes(p.key))];
+  const shift = shifted.reduce((t, b) => t + (b.c - b.c0) ** 2, 0) / 20;
+  const raise = placed.filter((b) => b.mode === 'far').reduce((t, b) => t + (b.off - LIFT) ** 2, 0) / 20;
+  const swaps = placed.reduce((t, o) => t
+    + placed.filter((i) => i.side === o.side && isInside(i, o) && o.lane <= i.lane).length, 0);
+  const layers = [above, below].reduce((t, sd) => t + sd.lanes.reduce(
+    (u, lane, n) => u + n * lane.filter((b) => b.kind === 'span').length, 0), 0);
+  return { above, below, cost: [Math.round(above.extent + below.extent + shift + raise + 6 * swaps + 2 * layers)] };
+};
+
+class IntervalSliderCard extends HTMLElement {
+  static getStubConfig() {
+    return { min: { value: 0 }, start: { value: 20 }, current: { value: 45 }, target: { value: 80 }, max: { value: 100 } };
+  }
+
+  static getConfigElement() {
+    return document.createElement('interval-slider-card-editor');
+  }
+
+  setConfig(config) {
+    const { config: fixed, notes, unknown } = sanitize(config);
+    const c = normalize(fixed);
+    this._notes = notes;
+    this._unknown = unknown;
+    // interval bez platných krajních bodů se přeskočí
+    c.intervals = (c.intervals || []).filter((i) => KEYS.includes(i.from) && KEYS.includes(i.to));
+    this._config = c;
+    this._src = Object.fromEntries(KEYS.map((k) => [k, source(c[k])]));
+    this._src.max = this._src.max || { number: 100 };
+    // min i start smí chybět (aspoň jedna z hodnot se použije jako začátek rozsahu), proto bez výchozího bodu
+    this._pending = { start: null, target: null };
+    this._timers = {};
+    this._drag = null;
+    this._sideCache = {};
+    // u climate/fan/cover je hodnota v atributu, ne ve stavu
+    for (const k of ['start', 'target']) {
+      const attribute = this._ctrlInfo(k)?.attribute;
+      const t = this._src[k];
+      if (attribute && t?.entity && !t.attribute) this._src[k] = { ...t, attribute };
+    }
+    this._build();
+    if (this._hass) {
+      this._applyTheme();
+      this._update();
+    }
+  }
+
+  set hass(hass) {
+    const old = this._hass;
+    this._hass = hass;
+    if (!this._config) return;
+    const themed = !old || old.themes !== hass.themes;
+    if (themed) this._applyTheme();
+    if (themed || old.locale !== hass.locale || this._ids.some((id) => old.states[id] !== hass.states[id])) {
+      this._update();
+    }
+  }
+
+  /** Motiv zvolený jen pro tuto kartu: jeho proměnné se nastaví na prvku karty. */
+  _applyTheme() {
+    (this._themeVars || []).forEach((name) => this.style.removeProperty(name));
+    this._themeVars = [];
+    const themes = this._hass?.themes;
+    const theme = this._config.theme && themes?.themes?.[this._config.theme];
+    if (!theme) return;
+    const vars = { ...theme, ...theme.modes?.[themes.darkMode ? 'dark' : 'light'] };
+    delete vars.modes;
+    for (const [key, value] of Object.entries(vars)) {
+      this.style.setProperty(`--${key}`, value);
+      this._themeVars.push(`--${key}`);
+    }
+  }
+
+  /** Varování o entitách (jako u karet HA) a opravy v konfiguraci. */
+  _showAlerts() {
+    const hass = this._hass;
+    const missing = this._ids.filter((id) => !hass.states[id]).map((id) => ['warning',
+      hass.localize?.('ui.panel.lovelace.warning.entity_not_found', { entity: id }) || `Entita nenalezena: ${id}`]);
+    const invalid = KEYS.map((k) => this._src[k])
+      .filter((src) => src?.entity && hass.states[src.entity] && this._read(src) === null)
+      .map((src) => ['warning', `${src.entity}: nemá číselnou hodnotu (${hass.states[src.entity].state})`]);
+    // opravy konfigurace v jednom upozornění; otevření editoru karty je zapíše
+    const fixed = this._notes.length
+      ? [['info', `Konfigurace byla opravena (otevřete editor karty a uložte): ${this._notes.join('; ')}.`]] : [];
+    const ignored = this._unknown.length
+      ? [['warning', `Neznámé volby, karta je ignoruje: ${this._unknown.join('; ')}.`]] : [];
+    const { min, max } = this._values;
+    const range = max > min ? []
+      : [['warning', `Max (${max}) musí být větší než min (${min}), ovládání je vypnuté.`]];
+    const list = [...missing, ...invalid, ...range, ...ignored, ...fixed];
+    const key = JSON.stringify(list);
+    if (key === this._alertKey) return;
+    this._alertKey = key;
+    this._alerts.textContent = '';
+    for (const [type, text] of list) {
+      const alert = el('ha-alert', '', this._alerts);
+      alert.setAttribute('alert-type', type);
+      alert.textContent = text;
+    }
+  }
+
+  connectedCallback() {
+    this._ro = this._ro || new ResizeObserver(() => {
+      // jen změna šířky, jinak by změna výšky vyvolávala smyčku
+      if (this._stage && this._stage.clientWidth !== this._width) this._layout();
+    });
+    if (this._stage) this._ro.observe(this._stage);
+  }
+
+  disconnectedCallback() {
+    this._ro?.disconnect();
+    Object.values(this._timers || {}).forEach(clearTimeout);
+    this._pending = { start: null, target: null };
+  }
+
+  // Masonry rozkládá karty podle této výšky (1 = 50 px)
+  getCardSize() { return Math.max(1, Math.ceil((this.offsetHeight || 200) / 50)); }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  _build() {
+    const c = this._config;
+    const root = this.shadowRoot || this.attachShadow({ mode: 'open' });
+    root.innerHTML = `<style>${STYLES}</style>`;
+    const card = el('ha-card', '', root);
+    this._card = card;
+    // výchozí vzhled čte proměnné motivu HA (Tile slider / ha-slider), konfigurace je jen přepisuje
+    // tloušťka určuje tvar: 2-8 px = úzký slider (úchyt 3x tloušťka), 20-80 px = široký (úchyt 2/3 tloušťky),
+    // jinak široký podle motivu; hodnoty mimo rozsah se ignorují
+    const t = Number(c.bar_height);
+    const thin = t >= 2 && t <= 8;
+    const wide = t >= 20 && t <= 80;
+    // jako slider v Tile kartě: barva ikon stavu a podklad z téže barvy s 20% krytím
+    const base = SLIDER_FILL;
+    this._ho = thin ? 0 : 8; // úchyt širokého slideru je zanořený do vyplněné části
+    this._thinT = thin ? t : 0;
+    const cur = ownColor(c.current_color) || base;
+    Object.entries({
+      '--rsc-box': thin ? `${Math.max(16, 3 * t)}px` : wide ? `${t}px` : 'var(--control-slider-thickness, 36px)',
+      '--rsc-track': thin ? `${t}px` : 'var(--rsc-box)',
+      '--rsc-seg-radius': thin ? '9999px' : 'var(--ha-border-radius-md, 8px)',
+      '--rsc-radius': thin ? '9999px' : 'var(--control-slider-border-radius, var(--ha-border-radius-lg, 12px))',
+      '--rsc-bg': 'var(--control-slider-background, var(--disabled-color))',
+      '--rsc-bg-opacity': 'var(--control-slider-background-opacity, 0.2)',
+      '--rsc-line': color(c.line_color) || SLIDER_COLORS.expected,
+      ...(thin ? { '--rsc-hsize': `${3 * t}px` } : {}),
+      ...(c.font_size ? { '--rsc-font': cssSize(c.font_size) } : {}),
+      '--rsc-current': cur,
+      '--rsc-start': cur,
+      '--rsc-target': ownColor(c.target_color) || cur,
+      '--rsc-thumb': ownColor(c.target_color) || cur,
+    }).forEach(([k, v]) => card.style.setProperty(k, v));
+    if (c.title) el('div', 'title', card).textContent = c.title;
+
+    this._alerts = el('div', 'alerts', card);
+    this._alertKey = '';
+    this._fitLevel = 0;
+    this._maxStage = null;
+    if (ACTIONS.some((a) => c[a])) {
+      this._bindActions(card, c, {
+        tap: { action: 'none' },
+        accept: (e) => !e.composedPath().some((n) => n.tagName === 'HA-ALERT' || ['block', 'thumb', 'bar'].some((x) => n.classList?.contains(x))),
+      });
+    }
+
+    this._ro?.disconnect();
+    this._stage = el('div', `stage ${thin ? 'thin' : 'wide'}`, card);
+    this._width = 0;
+    this._svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this._stage.appendChild(this._svg);
+    this._bar = el('div', 'bar', this._stage);
+    this._bar.addEventListener('click', (e) => this._tapBar(e));
+    const track = el('div', 'track', this._bar);
+    this._segTgt = el('div', 'seg tgt', track);
+    this._segCur = el('div', 'seg cur', track);
+    // úchyty: start (jen když je nastaven i min) a target; každý jde vypnout přes show_handle
+    this._hideHandle = { start: !flag(c.start.show_handle, undefined, true), target: !flag(c.target.show_handle, undefined, true) };
+    this._thumbs = {};
+    ['start', 'target'].forEach((k) => {
+      const th = el('button', `thumb ${k}`, this._stage);
+      th.setAttribute('role', 'slider');
+      th.setAttribute('aria-label', c[k].label || (k === 'start' ? 'Počáteční hodnota' : 'Cílová hodnota'));
+      this._thumbs[k] = th;
+      this._bindThumb(k, th);
+    });
+
+    const ids = new Set();
+    Object.values(this._src).forEach((s) => s?.entity && ids.add(s.entity));
+
+    const block = (caption, values, fontSize) => {
+      const node = el('div', 'block', this._stage);
+      if (fontSize) node.style.fontSize = cssSize(fontSize);
+      if (caption) el('div', 'caption', node).textContent = caption;
+      const rows = values.map((cfg) => {
+        const clickable = !!cfg.entity || ACTIONS.some((a) => cfg[a]);
+        const row = el(clickable ? 'button' : 'div', 'row', node);
+        if (cfg.entity) ids.add(cfg.entity);
+        let icon;
+        if (flag(cfg.show_icon, c.show_icon, true) && cfg.icon !== false && (cfg.entity || cfg.icon)) {
+          if (cfg.entity && flag(cfg.state_color, c.state_color, true)) {
+            // state-badge barví ikonu stejně jako HA: podle motivu, stavu, baterie, barvy světla
+            loadStateBadge();
+            icon = el('state-badge', 'icon', row);
+            icon.color = 'state';
+            icon.stateColor = true; // starší verze HA
+            if (cfg.icon) icon.overrideIcon = cfg.icon;
+          } else {
+            icon = el(cfg.entity ? 'ha-state-icon' : 'ha-icon', 'icon', row);
+            if (cfg.icon) icon.icon = cfg.icon;
+          }
+        }
+        const size = cssSize;
+        let name;
+        if (cfg.name || (cfg.entity && flag(cfg.show_name, c.show_name, false))) {
+          name = el('span', 'name', row);
+          if (cfg.name_font_size) name.style.fontSize = size(cfg.name_font_size);
+          if (cfg.name_color) name.style.color = color(cfg.name_color);
+        }
+        const value = el('span', 'value', row);
+        if (cfg.font_size) value.style.fontSize = size(cfg.font_size);
+        if (cfg.font_weight) value.style.fontWeight = cfg.font_weight;
+        if (cfg.color) value.style.color = color(cfg.color);
+        if (clickable) this._bindActions(row, cfg);
+        return { cfg, value, icon, name };
+      });
+      return { node, rows };
+    };
+
+    this._points = KEYS.filter((k) => this._src[k]).map((key) => {
+      const {
+        entities = [], label, label_position: labelAt, show_value: showValue, position, line_color: lc,
+        block_font_size: bfs, show_handle: _sh, current_limit: _cl, ...primary
+      } = c[key];
+      const main = flag(showValue, undefined, true);
+      const inline = main && labelAt === 'inline' && label;
+      const rows = [...(main ? [{ ...primary, primary: key, ...(inline && { name: label }) }] : []), ...entities];
+      return { key, kind: 'point', line: color(lc), pos: pickPos(position, 'auto'), def: 'below', show: rows.length > 0, ...block(inline ? '' : label, rows, bfs) };
+    });
+    this._intervals = (c.intervals || []).filter((i) => i.from && i.to).map((i) => ({
+      from: i.from, to: i.to, kind: 'span', line: color(i.line_color), pos: pickPos(i.position, 'auto'), def: 'above',
+      ...block(i.label, i.entities, i.block_font_size),
+    }));
+    this._ids = [...ids];
+    if (this.isConnected) this.connectedCallback();
+  }
+
+  _read(src) {
+    if (!src) return null;
+    if (src.number !== undefined) return src.number;
+    const st = this._hass.states[src.entity];
+    const raw = src.attribute ? st?.attributes[src.attribute] : st?.state;
+    return isNum(raw) ? Number(raw) : null;
+  }
+
+  /** Entita a služba, kterou ovládá úchyt bodu (start nebo target). */
+  _ctrlInfo(key) {
+    const src = this._src[key];
+    const entity = src?.entity;
+    if (!entity) return null;
+    const domain = entity.split('.')[0];
+    const map = {
+      number: ['number.set_value', 'value'],
+      input_number: ['input_number.set_value', 'value'],
+      climate: ['climate.set_temperature', 'temperature', 'temperature'],
+      fan: ['fan.set_percentage', 'percentage', 'percentage'],
+      cover: ['cover.set_cover_position', 'position', 'current_position'],
+    }[domain];
+    return map ? { entity, service: map[0], key: map[1], attribute: map[2] } : null;
+  }
+
+  /** Rozsah, krok a zaokrouhlení pro úchyt bodu. */
+  _control(key, v) {
+    const info = this._ctrlInfo(key);
+    const a = (info && this._hass.states[info.entity]?.attributes) || {};
+    const step = Math.abs(Number(this._config.step || a.step || a.target_temp_step)) || 1;
+    const eMin = a.min ?? a.min_temp;
+    const eMax = a.max ?? a.max_temp;
+    let lo = isNum(eMin) ? Math.max(v.min, eMin) : v.min;
+    let hi = isNum(eMax) ? Math.min(v.max, eMax) : v.max;
+    const base = isNum(eMin) ? Number(eMin) : v.min;
+    const decimals = (String(step).split('.')[1] || '').length;
+    const snap = (x, fn = Math.round) => Number((base + fn((x - base) / step) * step).toFixed(decimals));
+    const hard = hi;
+    const limit = this._config[key].current_limit;
+    if (v.current !== null) {
+      if (limit === 'min') lo = Math.max(lo, snap(v.current - 1e-9, Math.ceil));
+      if (limit === 'max') hi = Math.min(hi, snap(v.current + 1e-9, Math.floor));
+    }
+    if (key === 'start') hi = Math.min(hi, v.target ?? v.max); // start nejde za cíl
+    if (key === 'target' && v.start !== null) { // cíl nejde pod start, ani když to dovoluje current_limit
+      const floor = snap(v.start - 1e-9, Math.ceil);
+      lo = Math.max(lo, floor);
+      hi = Math.max(hi, Math.min(floor, hard));
+    }
+    return { info, range: { lo: Math.min(lo, hi), hi, step, snap } };
+  }
+
+  _update() {
+    const v = Object.fromEntries(KEYS.map((k) => [k, this._read(this._src[k])]));
+    v.max = v.max ?? 100;
+    v.min = v.min ?? v.start ?? 0; // rozsah slideru: když chybí min, převezme start
+    for (const k of ['start', 'target']) {
+      if (this._pending[k] !== null && v[k] === this._pending[k]) this._pending[k] = null;
+      const live = this._drag?.key === k ? this._drag.value : this._pending[k];
+      if (live !== null) v[k] = live;
+    }
+    this._values = v;
+    this._ctrl = { start: this._control('start', v), target: this._control('target', v) };
+    this._showAlerts();
+    this._layout();
+  }
+
+  /** Společná jednotka bodů: přepsaná v konfiguraci, jinak podle current. */
+  _unit() {
+    if (this._config.unit) return this._config.unit;
+    for (const k of ['current', 'target', 'start', 'max', 'min']) {
+      const src = this._src[k];
+      const st = src?.entity && this._hass.states[src.entity];
+      if (!st) continue;
+      const domain = src.entity.split('.')[0];
+      const unit = !src.attribute ? st.attributes.unit_of_measurement
+        : domain === 'climate' ? this._hass.config?.unit_system?.temperature
+          : ['fan', 'cover'].includes(domain) ? '%' : null;
+      if (unit) return unit;
+    }
+    return '';
+  }
+
+  _format(cfg) {
+    if (cfg.primary) {
+      const n = this._values[cfg.primary];
+      const digits = this._hass.entities?.[cfg.entity]?.display_precision ?? 2;
+      return `${n.toLocaleString(this._hass.locale?.language, { maximumFractionDigits: digits })} ${this._unit()}`.trim();
+    }
+    const st = this._hass.states[cfg.entity];
+    if (!st) return 'Entita nenalezena';
+    if (cfg.unit) return `${cfg.attribute ? st.attributes[cfg.attribute] : st.state} ${cfg.unit}`;
+    if (cfg.attribute) {
+      return this._hass.formatEntityAttributeValue?.(st, cfg.attribute) ?? String(st.attributes[cfg.attribute]);
+    }
+    return this._hass.formatEntityState?.(st) ?? `${st.state} ${st.attributes.unit_of_measurement || ''}`;
+  }
+
+  /** Změří blok popisku (text, ikony, šířku a výšku). */
+  _measure(b) {
+    b.node.style.display = '';
+    b.node.style.maxWidth = '';
+    b.maxW = 0;
+    b.rows.forEach((r) => {
+      r.value.textContent = this._format(r.cfg);
+      if (r.name) {
+        const text = r.cfg.name ?? this._hass.states[r.cfg.entity]?.attributes.friendly_name ?? '';
+        r.name.textContent = text;
+        r.name.hidden = !text;
+      }
+      if (r.icon && r.cfg.entity) {
+        r.icon.hass = this._hass;
+        r.icon.stateObj = this._hass.states[r.cfg.entity];
+      }
+    });
+    b.w = b.node.offsetWidth;
+    b.w0 = b.w; // původní šířka (před případným zkrácením)
+    b.h = b.node.offsetHeight;
+  }
+
+  /** Vybere a změří popisky, které se vůbec zobrazí (skryje prázdné a nulové intervaly). */
+  _collect(ctx) {
+    const v = this._values;
+    const intervals = this._intervals.filter((i) => {
+      const a = v[i.from];
+      const b = v[i.to];
+      i.node.style.display = 'none';
+      i.mode = null;
+      // interval s nulovou šířkou nedává smysl, zcela se skryje
+      if (a === null || b === null || i.rows.length === 0 || Math.abs(ctx.X(a) - ctx.X(b)) < 0.5) return false;
+      this._measure(i);
+      i.x1 = Math.min(ctx.X(a), ctx.X(b));
+      i.x2 = Math.max(ctx.X(a), ctx.X(b));
+      i.mid = (i.x1 + i.x2) / 2;
+      placeBlock(ctx, i);
+      i.fits = i.w + 8 <= i.x2 - i.x1;
+      return true;
+    }).sort((a, b) => (a.x2 - a.x1) - (b.x2 - b.x1));
+
+    const points = this._points.filter((p) => {
+      p.node.style.display = 'none';
+      p.mode = null;
+      if (!p.show || v[p.key] === null) return false;
+      this._measure(p);
+      p.mid = ctx.X(v[p.key]);
+      p.x1 = p.x2 = p.mid;
+      placeBlock(ctx, p);
+      return true;
+    }).sort((a, b) => a.mid - b.mid);
+    return { intervals, points };
+  }
+
+  /** Jedno rozložení při aktuálním stupni zhuštění; drop = kolik nejširších intervalů vynechat. */
+  _arrangeStage(W, drop) {
+    // výška popisků intervalů se měří u všech (i skrytých), ať vzdálenosti čar nezávisí na tom, co je právě vidět
+    const NI = Math.max(10, ...this._intervals.filter((i) => i.rows.length).map((i) => {
+      i.node.style.display = '';
+      i.node.style.maxWidth = '';
+      const half = i.node.offsetHeight / 2;
+      i.node.style.display = 'none';
+      return half;
+    }));
+    const ctx = makeCtx(W, this._values, this._config, this._bar.offsetHeight || 20, NI);
+    const collected = this._collect(ctx);
+    const measured = collected.points;
+    const total = collected.intervals.length;
+    const intervals = collected.intervals.slice(0, total - drop);
+    collected.intervals.slice(total - drop).forEach((i) => { i.node.style.display = 'none'; });
+
+    // Strany všech položek s position: auto se hledají společně. Jedna kombinace = strany bodů a intervalů;
+    // vyhodnotí se kolize bodů a umístění do vrstev a porovná se cena. Body mají jedinou přednost:
+    // jsou vždy v první vrstvě u slideru (na které straně, je jedno).
+    const evaluate = (variant) => {
+      measured.forEach((p) => {
+        p.w = p.w0;
+        p.maxW = 0;
+        placeBlock(ctx, p);
+      });
+      const hidden = resolvePoints(ctx, measured);
+      const points = measured.filter((p) => !hidden.has(p));
+      points.forEach((p) => {
+        const [l, r] = bounds(p);
+        p.l = l - 2;
+        p.r = r + 2;
+      });
+      const plan = arrange(ctx, points, intervals, variant);
+      // ztráta informace (skrytý nebo zkrácený popisek) má přednost před úpravou rozložení
+      const lost = hidden.size * 100 + points.filter((p) => p.maxW).length;
+      return { hidden, plan, cost: [lost, ...plan.cost] };
+    };
+    const all = [...measured, ...intervals];
+    const key = [W, ...all.map((b) => [b.pos, b.def, Math.round(b.x1), Math.round(b.x2), Math.round(b.w0 ?? b.w), Math.round(b.h)].join(':'))].join('|');
+    const variants = [];
+    for (const far of [false, true]) {
+      for (const nest of [true, false]) {
+        for (const tight of [false, true]) variants.push({ far, nest, tight });
+      }
+    }
+    const variant = solveLayout(all, (x) => evaluate(x).cost, variants, this._sideCache, key);
+    const { hidden, plan } = evaluate(variant);
+    hidden.forEach((p) => { p.node.style.display = 'none'; });
+    return { ctx, plan, total, height: plan.above.extent + ctx.barBox + plan.below.extent };
+  }
+
+  /** Výška všeho v kartě nad plochou slideru a pod ní (okraje, nadpis, upozornění). */
+  _chrome() {
+    const card = this._card.getBoundingClientRect();
+    const stage = this._stage.getBoundingClientRect();
+    const scale = card.width / this._card.offsetWidth || 1;
+    return (stage.top - card.top) / scale + 16;
+  }
+
+  _layout() {
+    if (!this._values || !this._hass) return;
+    const W = this._stage.clientWidth;
+    if (!W) return;
+    const c = this._config;
+    const fixed = Number(c.height) || 0;
+    const budget = fixed ? fixed - this._chrome() : Infinity;
+    // začne se o stupeň níž, než vyšlo minule, ať se nepočítá všechno znovu
+    let level = fixed && this._width === W ? Math.max(0, this._fitLevel - 1) : 0;
+    let drop = 0;
+    this._width = W;
+    let result;
+    for (;;) {
+      for (let i = 1; i <= 5; i++) this._stage.classList.toggle(`fit${i}`, level >= i);
+      result = this._arrangeStage(W, drop);
+      if (result.height <= budget + 0.5) break;
+      if (level < 5) level++;
+      else if (drop < result.total) drop++;
+      else break;
+    }
+    this._fitLevel = level;
+    this._drawLabels(result.ctx, result.plan);
+    this._drawBar(result.ctx, result.plan);
+    this._applyHeight(W, result.height);
+  }
+
+  /** Pevná výška, minimální výška a podržení nejvyšší dosažené výšky. */
+  _applyHeight(W, height) {
+    const c = this._config;
+    this._card.style.height = c.height ? `${Number(c.height)}px` : '';
+    let min = 0;
+    if (!c.height && c.keep_height) {
+      const key = `interval-slider-card:${W}:${JSON.stringify(c)}`;
+      if (this._maxStage?.key !== key) {
+        let saved = 0;
+        try { saved = Number(window.localStorage.getItem(key)) || 0; } catch { /* bez úložiště jen po dobu zobrazení */ }
+        this._maxStage = { key, height: saved };
+      }
+      if (height > this._maxStage.height) {
+        this._maxStage.height = height;
+        try { window.localStorage.setItem(key, height); } catch { /* viz výše */ }
+      }
+      min = this._maxStage.height;
+    }
+    if (!c.height && c.min_height) min = Math.max(min, Number(c.min_height) - this._chrome());
+    this._stage.style.minHeight = min ? `${min}px` : '';
+  }
+
+  _line(x1, y1, x2, y2, stroke) {
+    const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    Object.entries({ x1, y1, x2, y2 }).forEach(([k, n]) => l.setAttribute(k, Math.round(n) + 0.5));
+    if (stroke) l.style.stroke = stroke;
+    this._svg.appendChild(l);
+  }
+
+  /** Každý řádek bloku zvlášť vystředí nad kotvou (svislice bodu, střed intervalu), jak to blok dovolí. */
+  _centerRows(b, left) {
+    const dx = b.mid - (left + b.w / 2);
+    for (const ch of b.node.children) {
+      const slack = Math.max(0, (b.node.clientWidth - 6 - ch.offsetWidth) / 2);
+      const x = clamp(dx, -slack, slack);
+      ch.style.transform = Math.abs(x) > 0.5 ? `translateX(${x}px)` : '';
+    }
+  }
+
+  /** Vykreslí popisky a jejich čáry podle hotového plánu pater. */
+  _drawLabels(ctx, plan) {
+    const { barBox, LIFT } = ctx;
+    const barTop = plan.above.extent;
+    this._svg.textContent = '';
+    for (const [name, { lanes, dims }] of [['above', plan.above], ['below', plan.below]]) {
+      const dir = name === 'above' ? -1 : 1;
+      const toBar = -dir;
+      const near = name === 'above' ? barTop - 5 : barTop + barBox + 5;
+      let edge = name === 'above' ? barTop - GAP : barTop + barBox + GAP;
+      const placed = [];
+      lanes.forEach((lane, n) => {
+        const { N, H, hasIv } = dims[n];
+        const yl = edge + dir * N; // hladina vodorovných čar patra
+        // jak daleko od linky je první překážka v místě svislice: popisek bližšího patra, vodorovná čára
+        // vnitřního intervalu (s malou mezerou, ať se čáry nekříží), nebo slider
+        const room = (x) => {
+          const ends = placed.filter((o) => o.l - 1 <= x && x <= o.r + 1).map((o) => (toBar > 0 ? o.top - (o.gap || 0) : o.bot + (o.gap || 0)));
+          const end = ends.length ? (toBar > 0 ? Math.min(...ends) : Math.max(...ends)) : near;
+          return Math.max(0, toBar * (end - yl));
+        };
+        const rects = [];
+        for (const b of lane) {
+          const put = (left, yc) => {
+            b.node.style.maxWidth = b.maxW ? `${b.maxW}px` : '';
+            b.node.style.left = `${left}px`;
+            b.node.style.top = `${yc - b.h / 2}px`;
+            this._centerRows(b, left);
+            rects.push({ l: left, r: left + b.w, top: yc - b.h / 2, bot: yc + b.h / 2, gap: ctx.LG });
+          };
+          if (b.mode === 'p') {
+            // bod: ve vrstvě s intervaly středem na úrovni vodorovné čáry, jinak zarovnaný blízkou hranou
+            const yc = hasIv ? yl : edge + (dir * b.h) / 2;
+            put(b.c - b.w / 2, yc);
+            this._line(b.mid, near, b.mid, yc - dir * (b.h / 2 + 2), b.line);
+            continue;
+          }
+          // obě svislice intervalu mají stejnou délku podle té kratší
+          // krátké svislice: ve vnější vrstvě končí u hrany svého patra, jinak se protáhnou až k překážce nebo ke slideru
+          const len = ctx.short && n > 0 ? N : Math.min(room(b.x1), room(b.x2));
+          this._line(b.x1, yl, b.x1, yl + toBar * len, b.line);
+          this._line(b.x2, yl, b.x2, yl + toBar * len, b.line);
+          const left = b.c - b.w / 2;
+          if (b.mode === 'a') {
+            put(left, yl);
+            if (left > b.x1) this._line(b.x1, yl, left, yl, b.line);
+            if (left + b.w < b.x2) this._line(left + b.w, yl, b.x2, yl, b.line);
+          } else {
+            // úzký interval: popisek nad čárou (čára zůstane vidět), na střed nebo posunutý jen tolik, kolik je nutné
+            put(left, yl + dir * ((b.mode === 'far' ? b.off : LIFT) + b.h / 2));
+            this._line(b.x1, yl, b.x2, yl, b.line);
+          }
+        }
+        // vodorovné čáry intervalů tohoto patra: svislice z vnějších pater se u nich zastaví, kromě společných krajů
+        lane.filter((b) => b.kind === 'span').forEach((b) => rects.push({ l: b.x1 + 1.5, r: b.x2 - 1.5, top: yl, bot: yl, gap: ctx.LG }));
+        placed.push(...rects);
+        edge += dir * (H + ctx.LG);
+      });
+    }
+  }
+
+  /** Výška karty, vyplnění lišty a úchyty. */
+  _drawBar(ctx, plan) {
+    const { barBox, X, pct } = ctx;
+    const v = this._values;
+    const barTop = plan.above.extent;
+    this._stage.style.height = `${barTop + barBox + plan.below.extent}px`;
+    this._bar.style.top = `${barTop}px`;
+
+    // vyplněná část: start (nebo min) → current, světlejší current → target; vše před startem a za cílem je podklad
+    const s = v.start ?? v.min;
+    const cur = v.current;
+    const tgt = v.target;
+    const solid = Math.max(s, cur !== null ? (tgt !== null ? Math.min(cur, tgt) : cur) : tgt ?? s);
+    const light = Math.max(solid, tgt !== null && cur !== null ? Math.max(cur, tgt) : solid);
+    Object.assign(this._segCur.style, { left: `${pct(s) * 100}%`, width: `${(pct(solid) - pct(s)) * 100}%` });
+    Object.assign(this._segTgt.style, { left: `${pct(s) * 100}%`, width: `${(pct(light) - pct(s)) * 100}%` });
+
+    const handle = this._thinT ? 3 * this._thinT : barBox / 2;
+    const h = Math.max(barBox + 16, 36, handle + 16);
+    const place = (key, x) => {
+      const th = this._thumbs[key];
+      const { info, range } = this._ctrl[key];
+      const value = v[key];
+      // úchyt cíle se kreslí vždy (i jen informativně), úchyt startu jen u ovladatelné entity a při nastaveném min
+      const on = value !== null && !this._hideHandle[key] && (key === 'target' || (info && this._src.min));
+      th.style.display = on ? '' : 'none';
+      th.disabled = !info || !(v.max > v.min); // při neplatném rozsahu se nic neodesílá
+      if (!on) return;
+      Object.assign(th.style, { left: `${x}px`, top: `${barTop + barBox / 2 - h / 2}px`, height: `${h}px` });
+      th.setAttribute('aria-valuemin', range.lo);
+      th.setAttribute('aria-valuemax', range.hi);
+      th.setAttribute('aria-valuenow', value);
+      th.setAttribute('aria-valuetext', `${value.toLocaleString(this._hass.locale?.language)} ${this._unit()}`.trim());
+    };
+    place('target', Math.max(X(v.target ?? v.min) - this._ho, INSET + this._ho));
+    place('start', Math.min(X(v.start ?? v.min) + this._ho, ctx.W - INSET - this._ho));
+    this._bar.style.cursor = this._movable().length ? 'pointer' : '';
+  }
+
+  _movable() {
+    return ['start', 'target'].filter((k) => this._thumbs[k].style.display !== 'none' && !this._thumbs[k].disabled);
+  }
+
+  /** Klepnutí na lištu přesune nejbližší ovladatelný úchyt, v mezích jeho omezení. */
+  _tapBar(e) {
+    const keys = this._movable();
+    if (!keys.length) return;
+    const rect = this._stage.getBoundingClientRect();
+    const scale = rect.width / this._stage.clientWidth || 1;
+    const x = (e.clientX - rect.left) / scale;
+    const { min, max } = this._values;
+    const wanted = min + ((x - INSET) / (this._width - 2 * INSET)) * (max - min);
+    const off = (k) => Math.abs(this._values[k] - wanted);
+    // stejně daleko (start = cíl): vpravo od nich se posune cíl, vlevo start
+    const key = keys.reduce((a, b) => (off(b) < off(a) || (off(b) === off(a) && wanted > this._values[b]) ? b : a));
+    const { lo, hi, snap } = this._ctrl[key].range;
+    this._commit(key, clamp(snap(wanted), lo, hi));
+  }
+
+  /** Vodorovný střed úchytu na obrazovce. */
+  _thumbX(key) {
+    const r = this._thumbs[key].getBoundingClientRect();
+    return r.left + r.width / 2;
+  }
+
+  /** Úchyt, který stisk chytí: ten se středem nejblíž prstu; null = kryjí se a rozhodne až směr tažení. */
+  _pickThumb(own, x) {
+    if (this._movable().length < 2) return own;
+    const { start, target } = this._values;
+    const [s, t] = [this._thumbX('start'), this._thumbX('target')];
+    if (start >= target || Math.abs(s - t) <= 1) return null;
+    return Math.abs(x - s) < Math.abs(x - t) ? 'start' : 'target';
+  }
+
+  _bindThumb(own, t) {
+    const grab = (key, x) => {
+      this._grab = x - this._thumbX(key);
+      this._drag = { key, value: this._values[key] };
+    };
+    const move = (e) => {
+      const { key } = this._drag;
+      // úchyt startu je zanořený vpravo od hrany vyplnění, úchyt cíle vlevo
+      const sign = key === 'start' ? -1 : 1;
+      const rect = this._stage.getBoundingClientRect();
+      const { min, max } = this._values;
+      // rect může být zmenšený transformací (dialog, editor)
+      const scale = rect.width / this._stage.clientWidth || 1;
+      const x = (e.clientX - this._grab - rect.left) / scale + sign * this._ho;
+      const p = (x - INSET) / (this._width - 2 * INSET);
+      const { lo, hi, snap } = this._ctrl[key].range;
+      const value = clamp(snap(min + p * (max - min)), lo, hi);
+      this._drag = { key, value };
+      this._values[key] = value;
+      this._layout();
+    };
+    t.addEventListener('pointerdown', (e) => {
+      t.setPointerCapture(e.pointerId);
+      const key = this._pickThumb(own, e.clientX);
+      if (key) grab(key, e.clientX);
+      else this._drag = { key: null, x: e.clientX };
+    });
+    t.addEventListener('pointermove', (e) => {
+      if (!this._drag || !t.hasPointerCapture(e.pointerId)) return;
+      if (!this._drag.key) {
+        const { x } = this._drag;
+        if (Math.abs(e.clientX - x) < 3) return;
+        grab(e.clientX < x ? 'start' : 'target', x);
+      }
+      move(e);
+    });
+    t.addEventListener('pointerup', () => {
+      const drag = this._drag;
+      this._drag = null;
+      if (!drag?.key) return;
+      // šipky na klávesnici pak ovládají úchyt, který se opravdu posunul
+      if (drag.key !== own) this._thumbs[drag.key].focus({ preventScroll: true });
+      this._commit(drag.key, drag.value);
+    });
+    t.addEventListener('pointercancel', () => { this._drag = null; this._update(); });
+    t.addEventListener('keydown', (e) => {
+      const { lo, hi, step, snap } = this._ctrl[own].range;
+      const now = this._values[own];
+      const next = {
+        ArrowLeft: now - step, ArrowDown: now - step, ArrowRight: now + step, ArrowUp: now + step,
+        Home: lo, End: hi,
+      }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      this._commit(own, clamp(snap(next), lo, hi));
+    });
+  }
+
+  _commit(key, value) {
+    const { entity, service, key: field } = this._ctrl[key].info;
+    const st = this._hass.states[entity];
+    const actual = this._read(this._src[key]);
+    clearTimeout(this._timers[key]);
+    if (!st || value === actual) {
+      this._pending[key] = null;
+      return this._update();
+    }
+    // drží zvolenou hodnotu, než ji entita potvrdí
+    this._pending[key] = value;
+    const revert = () => { this._pending[key] = null; this._update(); };
+    this._timers[key] = setTimeout(revert, 10000);
+    const [domain, name] = service.split('.');
+    this._hass.callService(domain, name, { entity_id: entity, [field]: value }).catch(revert);
+    this._update();
+  }
+
+  _bindActions(target, cfg, { tap = { action: 'more-info' }, accept } = {}) {
+    let timer;
+    let waiting;
+    let held = false;
+    // akce (more-info, navigate, url, toggle, perform-action...) provede samo HA
+    const fire = (action) => this.dispatchEvent(new CustomEvent('hass-action', {
+      bubbles: true,
+      composed: true,
+      detail: {
+        action,
+        config: {
+          entity: cfg.entity,
+          tap_action: cfg.tap_action || tap,
+          hold_action: cfg.hold_action || { action: 'none' },
+          double_tap_action: cfg.double_tap_action || { action: 'none' },
+        },
+      },
+    }));
+    const cancel = () => clearTimeout(timer);
+    target.addEventListener('pointerdown', (e) => {
+      held = false;
+      if (cfg.hold_action && (!accept || accept(e))) timer = setTimeout(() => { held = true; fire('hold'); }, 500);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((n) => target.addEventListener(n, cancel));
+    target.addEventListener('click', (e) => {
+      if (accept && !accept(e)) return;
+      e.stopPropagation();
+      if (held) {
+        held = false;
+      } else if (!cfg.double_tap_action) {
+        fire('tap');
+      } else if (waiting) {
+        clearTimeout(waiting);
+        waiting = null;
+        fire('double_tap');
+      } else {
+        waiting = setTimeout(() => { waiting = null; fire('tap'); }, 250);
+      }
+    });
+  }
+}
+
+const sel = (name, selector) => ({ name, selector });
+// „Podle karty“ převezme přepínač celé karty, „Ano“ a „Ne“ platí bez ohledu na něj
+const TRI_OPTIONS = [
+  { value: 'inherit', label: 'Podle karty' }, { value: 'yes', label: 'Ano' }, { value: 'no', label: 'Ne' },
+];
+// standardní výběr barvy HA rozšířený o barvy slideru; vzorky odpovídají aktuálnímu nastavení karty
+const colorSelector = (config) => {
+  const pick = (v, fallback) => (v && !(v in SLIDER_COLORS) ? color(v) : fallback);
+  const cur = pick(config.current_color, 'var(--state-icon-color)');
+  const tgt = pick(config.target_color, cur);
+  return {
+    ui_color: {
+      extra_options: [
+        { value: 'fulfilled', label: 'Splněno (vyplněná část)', display_color: cur },
+        { value: 'expected', label: 'Očekávané (úsek k cíli)', display_color: tint(tgt) },
+        { value: 'out-of-range', label: 'Mimo rozsah (podklad)', display_color: tint('var(--disabled-color)') },
+      ],
+    },
+  };
+};
+const TRI = { select: { options: TRI_OPTIONS } };
+const ACTION = { ui_action: {} };
+const BOOL = { boolean: {} };
+const TEXT = { text: {} };
+const POSITIONS = [
+  { value: 'above', label: 'Nad sliderem' },
+  { value: 'below', label: 'Pod sliderem' },
+  { value: 'auto', label: 'Automaticky' },
+];
+const LIMITS = [
+  { value: 'none', label: 'Bez omezení' },
+  { value: 'min', label: 'Nesmí pod aktuální hodnotu' },
+  { value: 'max', label: 'Nesmí nad aktuální hodnotu' },
+];
+const LABEL_POSITIONS = [
+  { value: 'above', label: 'Nad hodnotou' },
+  { value: 'inline', label: 'Vedle hodnoty' },
+];
+const POINT_OPTIONS = [
+  { value: 'min', label: 'Minimum' }, { value: 'start', label: 'Start' }, { value: 'current', label: 'Aktuální' },
+  { value: 'target', label: 'Cíl' }, { value: 'max', label: 'Maximum' },
+];
+
+// rozbalovací blok jako u bodů; flatten = hodnoty zůstávají na stejné úrovni konfigurace
+const group = (name, title, schema) => ({ type: 'expandable', name, title, flatten: true, schema });
+
+const makeSchema = (config) => {
+  const colors = colorSelector(config);
+  const item = (label, selector, extra) => ({ label, selector, ...extra });
+  const items = {
+    object: {
+      multiple: true,
+      label_field: 'entity',
+      description_field: 'name',
+      fields: {
+        entity: item('Entita', { entity: {} }, { required: true }),
+        name: item('Název', TEXT),
+        show_name: item('Zobrazit název entity', TRI, { default: 'inherit' }),
+        show_icon: item('Zobrazit ikonu', TRI, { default: 'inherit' }),
+        icon: item('Ikona', { icon: {} }),
+        state_color: item('Barva ikony podle stavu', TRI, { default: 'inherit' }),
+        color: item('Barva hodnoty', colors),
+        font_size: item('Velikost písma', TEXT),
+        attribute: item('Atribut', TEXT),
+        tap_action: item('Akce po klepnutí', ACTION),
+        hold_action: item('Akce po podržení', ACTION),
+        double_tap_action: item('Akce po dvojkliku', ACTION),
+      },
+    },
+  };
+  const actions = () => group('actions_group', 'Interakce', [
+    sel('tap_action', ACTION), sel('hold_action', ACTION), sel('double_tap_action', ACTION),
+  ]);
+  const section = (name, title, { fixed = false, handle = false } = {}) => ({
+    type: 'expandable',
+    name,
+    title,
+    schema: [
+      ...(fixed ? [sel('value', { number: { mode: 'box', step: 'any' } })] : []),
+      sel('entity', { entity: {} }),
+      sel('attribute', TEXT),
+      sel('show_value', BOOL),
+      ...(handle ? [sel('show_handle', BOOL), sel('current_limit', { select: { options: LIMITS } })] : []),
+      sel('position', { select: { options: POSITIONS } }),
+      group('label_group', 'Název a popisek', [sel('show_name', TRI), sel('label', TEXT),
+        sel('label_position', { select: { options: LABEL_POSITIONS } })]),
+      group('icon_group', 'Ikona', [sel('show_icon', TRI), sel('icon', { icon: {} }), sel('state_color', TRI)]),
+      group('style_group', 'Vzhled', [sel('block_font_size', TEXT), sel('color', colors), sel('line_color', colors)]),
+      actions(),
+      sel('entities', items),
+    ],
+  });
+  return [
+    sel('title', TEXT),
+    section('min', 'Minimum', { fixed: true }),
+    section('start', 'Start', { fixed: true, handle: true }),
+    section('current', 'Aktuální hodnota'),
+    section('target', 'Cíl', { handle: true }),
+    section('max', 'Maximum', { fixed: true }),
+    sel('intervals', {
+      object: {
+        multiple: true,
+        label_field: 'from',
+        description_field: 'to',
+        fields: {
+          from: item('Od', { select: { options: POINT_OPTIONS } }, { required: true }),
+          to: item('Do', { select: { options: POINT_OPTIONS } }, { required: true }),
+          label: item('Nadpis', TEXT),
+          position: item('Umístění', { select: { options: POSITIONS } }, { default: 'auto' }),
+          line_color: item('Barva čar', colors, { default: 'expected' }),
+          block_font_size: item('Velikost písma', TEXT),
+          entities: item('Entity', items),
+        },
+      },
+    }),
+    group('look_group', 'Vzhled karty', [
+      sel('theme', { theme: {} }),
+      sel('current_color', { ui_color: {} }),
+      sel('target_color', { ui_color: {} }),
+      sel('line_color', colors),
+      sel('bar_height', { number: { mode: 'box', min: 2, max: 80, step: 1, unit_of_measurement: 'px' } }),
+      sel('show_name', BOOL),
+      sel('show_icon', BOOL),
+      sel('state_color', BOOL),
+      sel('font_size', TEXT),
+      sel('layer_gap', { number: { mode: 'box', min: 0, step: 'any' } }),
+      sel('short_stems', BOOL),
+    ]),
+    group('height_group', 'Výška karty', [
+      sel('keep_height', BOOL),
+      sel('min_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
+      sel('height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
+    ]),
+    group('card_actions_group', 'Ovládání a interakce karty', [
+      sel('step', { number: { mode: 'box', min: 0.001, step: 'any' } }),
+      sel('tap_action', ACTION), sel('hold_action', ACTION), sel('double_tap_action', ACTION),
+    ]),
+  ];
+};
+// kolik jednořádkových vrstev se vejde do pevné výšky
+const layersHelp = (c) => {
+  const height = Number(c.height);
+  if (!height) return 'Prázdné: výška podle obsahu. Vyplněné: popisky se zkracují a skrývají, aby se vešly.';
+  const t = Number(c.bar_height);
+  let bar = 36;
+  if (t >= 20 && t <= 80) bar = t;
+  else if (t >= 2 && t <= 8) bar = Math.max(16, 3 * t);
+  const gap = Number(c.layer_gap ?? 8);
+  const room = height - 32 - (c.title ? 40 : 0) - bar - 2 * 16;
+  const layers = Math.max(0, Math.floor((room + gap) / (20 + gap)));
+  return `Vejde se nejvýše ${layers} jednořádkových vrstev popisků (nad a pod sliderem dohromady).`;
+};
+const LABELS = {
+  title: 'Nadpis', value: 'Hodnota', entity: 'Entita', attribute: 'Atribut', label: 'Popisek', icon: 'Ikona',
+  show_icon: 'Zobrazit ikonu', show_value: 'Zobrazit hlavní hodnotu', show_handle: 'Zobrazit úchyt',
+  show_name: 'Zobrazit název entity', label_position: 'Umístění popisku', position: 'Umístění',
+  tap_action: 'Akce po klepnutí', hold_action: 'Akce po podržení', double_tap_action: 'Akce po dvojkliku',
+  entities: 'Další entity', intervals: 'Intervaly', current_limit: 'Omezení vůči aktuální hodnotě',
+  step: 'Krok', current_color: 'Barva vyplnění', target_color: 'Barva cílové části', bar_height: 'Tloušťka slideru',
+  block_font_size: 'Velikost písma', font_size: 'Velikost písma', color: 'Barva', line_color: 'Barva čar',
+  short_stems: 'Krátké svislice (jen v rámci své vrstvy)', layer_gap: 'Min. mezera mezi vrstvami (px)',
+  state_color: 'Barva ikon podle stavu', theme: 'Motiv', keep_height: 'Podržet nejvyšší dosaženou výšku',
+  min_height: 'Minimální výška karty', height: 'Pevná výška karty',
+};
+const COLOR_KEYS = ['current_color', 'target_color', 'line_color'];
+// hodnoty, které umí zobrazit výběr barvy; ostatní (hex, rgb) se v editoru jen zachovají
+const isListed = (c) => THEME_COLORS.has(c) || c in SLIDER_COLORS;
+const thicknessOk = (t) => (t >= 2 && t <= 8) || (t >= 20 && t <= 80);
+const HELPERS = {
+  bar_height: 'Určuje i tvar slideru. 2–8 px: úzký slider s kulatým úchytem (3× tloušťka). 20–80 px: široký slider '
+    + 's úchytem na polovinu výšky. Prázdné: široký podle motivu (jinak 36 px). Úzký slider v HA má 4 px.',
+  current_color: 'Prázdné: výchozí barva slideru.',
+  target_color: 'Prázdné: stejná jako vyplnění.',
+  keep_height: 'Karta se jen zvětšuje, ať okolní karty neposkakují.',
+};
+// výchozí hodnoty, které se do konfigurace nezapisují
+const POINT_DEFAULTS = {
+  position: 'auto', show_value: true, show_handle: true, current_limit: 'none', label_position: 'above',
+  show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit',
+};
+const CARD_DEFAULTS = { show_name: false, show_icon: true, state_color: true, line_color: 'expected', keep_height: false };
+const ENTRY_DEFAULTS = { show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit' };
+const cleanEntry = (e) => compact(e, ENTRY_DEFAULTS);
+const isEmpty = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+const compact = (o, defaults = {}) => Object.fromEntries(Object.entries(o)
+  .filter(([k, v]) => !isEmpty(v) && !(k in defaults && defaults[k] === v)));
+
+class IntervalSliderCardEditor extends HTMLElement {
+  setConfig(config) {
+    const { config: fixed, notes } = sanitize(config);
+    this._config = fixed;
+    if (notes.length) this._fixes = notes;
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  _render() {
+    if (!this._hass || !this._config) return;
+    if (!this._form) {
+      this._warn = el('div', '', this);
+      this._warn.hidden = true;
+      this._warn.style.cssText = 'padding:8px 12px;margin-bottom:12px;border-radius:8px;border-left:4px solid var(--warning-color,#ffa600);'
+        + 'background:color-mix(in srgb,var(--warning-color,#ffa600) 20%,transparent)';
+      this._form = el('ha-form', '', this);
+      this._form.addEventListener('focusout', () => this._checkThickness());
+      this._form.computeLabel = (s) => LABELS[s.name] || s.title || s.name;
+      this._form.computeHelper = (s) => (s.name === 'height' ? layersHelp(this._config) : HELPERS[s.name]);
+      this._form.addEventListener('value-changed', (e) => {
+        e.stopPropagation();
+        this._warn.hidden = true;
+        const config = { ...e.detail.value };
+        COLOR_KEYS.forEach((k) => {
+          if (config[k] === undefined && this._config[k] && !isListed(this._config[k])) config[k] = this._config[k];
+        });
+        KEYS.forEach((k) => {
+          const clean = { ...config[k] };
+          if (clean.entities) clean.entities = clean.entities.map(cleanEntry);
+          config[k] = compact(clean, POINT_DEFAULTS);
+          if (!Object.keys(config[k]).length) delete config[k];
+        });
+        if (config.intervals) {
+          config.intervals = config.intervals.map((i) => compact(
+            { ...i, entities: (i.entities || []).map(cleanEntry) }, { position: 'auto', line_color: 'expected' },
+          ));
+        }
+        this._save(compact(config, CARD_DEFAULTS));
+      });
+    }
+    this._form.hass = this._hass;
+    const data = normalize(this._config);
+    COLOR_KEYS.forEach((k) => { if (data[k] && !isListed(data[k])) delete data[k]; });
+    // formulář ukazuje i výchozí hodnoty, aby bylo vidět, co je zvolené
+    const entries = (list) => list.map((e) => ({ ...ENTRY_DEFAULTS, ...e }));
+    KEYS.forEach((k) => {
+      data[k] = { ...POINT_DEFAULTS, ...data[k] };
+      if (data[k].entities) data[k].entities = entries(data[k].entities);
+    });
+    if (data.intervals) {
+      data.intervals = data.intervals.map((i) => ({ position: 'auto', line_color: 'expected', ...i, entities: entries(i.entities) }));
+    }
+    // schéma se mění jen s barvami karty (vzorky ve výběru), jinak se formulář nepřekresluje celý
+    const colors = `${this._config.current_color}|${this._config.target_color}`;
+    if (this._schemaFor !== colors) {
+      this._schemaFor = colors;
+      this._form.schema = makeSchema(this._config);
+    }
+    this._form.data = { ...CARD_DEFAULTS, ...data };
+    // opravy překlepů se rovnou zapíšou do konfigurace
+    if (this._fixes) {
+      this._warn.textContent = `Konfigurace byla opravena: ${this._fixes.join('; ')}.`;
+      this._warn.hidden = false;
+      this._fixes = null;
+      setTimeout(() => this._save(this._config), 0);
+    }
+  }
+
+  _save(config) {
+    this.dispatchEvent(new CustomEvent('config-changed', { detail: { config }, bubbles: true, composed: true }));
+  }
+
+  /** Tloušťka mimo povolený rozsah se po opuštění pole smaže s upozorněním. */
+  _checkThickness() {
+    const raw = this._config?.bar_height;
+    if (raw === undefined || raw === null || raw === '' || thicknessOk(Number(raw))) return;
+    const config = { ...this._config };
+    delete config.bar_height;
+    this._config = config;
+    this._warn.textContent = `Tloušťka ${raw} px je mimo rozsah (úzký slider 2–8 px, široký 20–80 px), proto byla smazána.`;
+    this._warn.hidden = false;
+    this._save(config);
+    this._render();
+  }
+}
+
+if (!customElements.get('interval-slider-card')) {
+  console.info(`interval-slider-card v${VERSION}`);
+  customElements.define('interval-slider-card', IntervalSliderCard);
+  customElements.define('interval-slider-card-editor', IntervalSliderCardEditor);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: 'interval-slider-card',
+    name: 'Interval slider',
+    description: 'Slider s body (min, start, aktuální, cíl, max) a intervaly, u kterých se zobrazují hodnoty',
+    preview: true,
+  });
+}
