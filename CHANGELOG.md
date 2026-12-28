@@ -6,6 +6,23 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.7
+
+### Changed
+
+- Visual editor: options that have no effect with the other settings are hidden instead of disabled. The form is updated
+  right after a change, without waiting for Home Assistant to return the saved configuration.
+- Visual editor, progress graph: the two choices of the horizontal axis are explained, the start and the expected end are
+  next to each other as `From` and `To`, the number of hours is next to the time range, and the width, the maximum
+  height and the gap between bars are together in `Graph size`.
+- Visual editor: `Show handle` is available even when the required `min` or `max` is missing, so the handle can be turned
+  off as the message on the card suggests.
+
+### Fixed
+
+- Without `max`, the slider ends at `current` when it is past `target`, and without `min` it begins at `current` when it
+  is below `start`. The current value and the progress graph were cut off at the end of the slider before.
+
 ## 1.4.6
 
 ### Fixed

@@ -9,6 +9,8 @@ Typical use: an EV charging session, but the card is not tied to any integration
 The visual editor and the card messages are in **English** and **Czech**. The card follows the language set in
 Home Assistant and uses English for any other language.
 
+The editor hides options that have no effect with the other settings. Home Assistant older than 2026.8 shows them all.
+
 ## Installation
 
 ### Home Assistant Marketplace (custom repository)
@@ -44,7 +46,8 @@ A full example is in [`example.yaml`](example.yaml).
 
 `min`, `start`, `current`, `target` and `max` accept a number, an entity ID, a [template](#templates), or an object.
 `min` and `max` are optional. When `min` is missing, the range begins at `start` (or 0 without a start).
-When `max` is missing, the range ends at `target` (or 100 without a target).
+When `max` is missing, the range ends at `target` (or 100 without a target). A `current` value past them extends the
+range.
 
 `start` and `target` get a draggable handle when their entity is a `number`, `input_number`,
 `climate`, `fan` or `cover`. The card writes only to these two entities.
