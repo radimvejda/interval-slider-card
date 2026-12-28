@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.4.9';
+const VERSION = '1.4.10';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -257,6 +257,8 @@ const STRINGS = {
   },
 };
 const stringsFor = (language) => STRINGS[String(language).split('-')[0]] || STRINGS.en;
+// interval v hlášeních; číslo by neodpovídalo pořadí v editoru
+const intervalName = (i) => `Interval ${i?.from ?? '?'} → ${i?.to ?? '?'}`;
 /** Nálezy z kontroly konfigurace jako text; where = místo v konfiguraci, prázdné = celá karta. */
 const describe = (t, findings) => findings.map(({ where, text, args }) => `${where || t.card}: ${t[text](...args)}`).join('; ');
 
@@ -375,8 +377,8 @@ const sanitize = (config) => {
   KEYS.forEach((k) => { if (k in out) out[k] = point(out[k], k); });
   if (out.graph) out.graph = fix(out.graph, GRAPH_KEYS, 'graph');
   if (Array.isArray(out.intervals)) {
-    out.intervals = out.intervals.map((raw, n) => {
-      const where = `Interval ${n + 1}`;
+    out.intervals = out.intervals.map((raw) => {
+      const where = intervalName(raw);
       const i = fix(raw, INTERVAL_KEYS, where);
       if ('from' in i) i.from = fixValue(i.from, KEYS, `${where}, from`);
       if ('to' in i) i.to = fixValue(i.to, KEYS, `${where}, to`);
@@ -416,7 +418,7 @@ const templatesIn = (c) => {
   add(c, COLOR_KEYS, []);
   add(c.graph, GRAPH_COLOR_KEYS, ['graph']);
   KEYS.forEach((k) => block(c[k], k));
-  c.intervals.forEach((i, n) => block(i, `Interval ${n + 1}`));
+  c.intervals.forEach((i) => block(i, intervalName(i)));
   return found;
 };
 // výsledek šablony může být i seznam nebo objekt
@@ -2275,6 +2277,7 @@ const makeSchema = (raw, t) => {
   const colors = colorSelector(config, t);
   const TRI = choice({ inherit: t.inherit, yes: t.yes, no: t.no }); // „inherit“ převezme přepínač celé karty
   const positions = choice(t.positions);
+  const endpoint = (other) => ({ [POINT_SELECTOR]: { options: options(t.points), context: { other } } });
   // pole v seznamech ha-form nepopisuje přes computeLabel, popisek proto dostanou přímo
   const fields = (names, defs) => Object.fromEntries(Object.entries(defs)
     .map(([key, [selector, extra]]) => [key, { label: names[key] || t.labels[key], selector, ...extra }]));
@@ -2365,11 +2368,12 @@ const makeSchema = (raw, t) => {
       sel('intervals', {
         object: {
           multiple: true,
+          reorder: false, // pořadí určují body
           label_field: 'from',
           description_field: 'to',
           fields: fields(t.interval_labels, {
-            from: [choice(t.points), { required: true }],
-            to: [choice(t.points), { required: true }],
+            from: [endpoint('to'), { required: true }],
+            to: [endpoint('from'), { required: true }],
             label: [TEXT],
             position: [positions, { default: 'auto' }],
             line_color: [colors, { default: 'expected' }],
@@ -2453,8 +2457,42 @@ const POINT_DEFAULTS = {
 const CARD_DEFAULTS = { show_name: false, show_icon: true, state_color: true, line_color: 'expected', keep_height: false };
 const ENTRY_DEFAULTS = { show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit' };
 const cleanEntry = (e) => compact(e, ENTRY_DEFAULTS);
+// pevné pořadí intervalů v editoru: podle začátku, pak podle konce
+const sortIntervals = (list) => [...list].sort((a, b) => KEYS.indexOf(a.from) - KEYS.indexOf(b.from) || KEYS.indexOf(a.to) - KEYS.indexOf(b.to));
 const compact = (o, defaults = {}) => Object.fromEntries(Object.entries(o)
   .filter(([k, v]) => !isEmpty(v) && !(k in defaults && defaults[k] === v)));
+
+/**
+ * Výběr hranice intervalu. Okno položky dostává pevné schéma, nabídku podle druhého pole proto umí jen vlastní selektor:
+ * ha-selector vykreslí prvek ha-selector-<typ> a v context mu předá hodnotu druhé hranice, ta se nenabízí.
+ */
+const POINT_SELECTOR = 'interval_slider_point';
+class PointSelector extends HTMLElement {
+  _render() {
+    if (!this._selector) return;
+    this._select = this._select || el('ha-selector', '', this);
+    const { options: all } = this._selector[POINT_SELECTOR];
+    const other = this._context?.other;
+    if (this._all !== all || this._other !== other) {
+      [this._all, this._other] = [all, other];
+      this._select.selector = { select: { mode: 'dropdown', options: all.filter((o) => o.value !== other) } };
+    }
+    // dvě stejné hranice (z YAML): hodnota se nezobrazí a okno ji nechá vybrat znovu
+    const value = this._value === other ? undefined : this._value;
+    Object.assign(this._select, { hass: this._hass, label: this._label, value, required: this._required, disabled: this._disabled });
+  }
+
+  reportValidity() { return !this._required || (!isEmpty(this._value) && this._value !== this._other); }
+}
+['hass', 'selector', 'value', 'label', 'required', 'disabled', 'context'].forEach((name) => {
+  Object.defineProperty(PointSelector.prototype, name, {
+    get() { return this[`_${name}`]; },
+    set(value) {
+      this[`_${name}`] = value;
+      this._render();
+    },
+  });
+});
 
 class IntervalSliderCardEditor extends HTMLElement {
   setConfig(config) {
@@ -2507,7 +2545,7 @@ class IntervalSliderCardEditor extends HTMLElement {
           if (!Object.keys(config[k]).length) delete config[k];
         });
         if (config.intervals) {
-          config.intervals = config.intervals.map((i) => compact(
+          config.intervals = sortIntervals(config.intervals).map((i) => compact(
             { ...i, entities: (i.entities || []).map(cleanEntry) }, { position: 'auto', line_color: 'expected' },
           ));
         }
@@ -2531,7 +2569,7 @@ class IntervalSliderCardEditor extends HTMLElement {
       if (data[k].entities) data[k].entities = entries(data[k].entities);
     });
     if (data.intervals) {
-      data.intervals = data.intervals.map((i) => ({ position: 'auto', line_color: 'expected', ...i, entities: entries(i.entities) }));
+      data.intervals = sortIntervals(data.intervals).map((i) => ({ position: 'auto', line_color: 'expected', ...i, entities: entries(i.entities) }));
     }
     // schéma se předá, jen když se změnilo (jazyk, vzorky barev, skryté volby), jinak se formulář nepřekresluje celý
     const schema = makeSchema(this._config, this._t);
@@ -2572,6 +2610,7 @@ if (!customElements.get('interval-slider-card')) {
   console.info(`interval-slider-card v${VERSION}`);
   customElements.define('interval-slider-card', IntervalSliderCard);
   customElements.define('interval-slider-card-editor', IntervalSliderCardEditor);
+  customElements.define(`ha-selector-${POINT_SELECTOR}`, PointSelector);
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: 'interval-slider-card',

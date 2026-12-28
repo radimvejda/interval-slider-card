@@ -6,6 +6,16 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.10
+
+### Changed
+
+- Visual editor, window of an interval: `From` and `To` are dropdowns, and a point selected in one of them is not offered
+  in the other. An interval with the same point on both sides has to be corrected before it is saved.
+- Visual editor: intervals are listed by their first and then by their second point, no matter when they were added. The
+  order in the configuration is updated with the next change in the editor and has no effect on the card.
+- Messages about an interval name its points instead of its number.
+
 ## 1.4.9
 
 ### Changed
