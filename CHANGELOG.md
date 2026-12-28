@@ -6,6 +6,15 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.5
+
+### Changed
+
+- Automatic placement of points and intervals prefers the arrangement in which labels cover the least of the progress
+  graph, as long as the card does not get taller. It applies to `overlap: tips` and `overlap: full`.
+- `overlap: tips` keeps a larger gap between the ends of the bars and the interval lines and point labels, so a part of
+  the vertical line is always visible above the bars.
+
 ## 1.4.4
 
 ### Changed

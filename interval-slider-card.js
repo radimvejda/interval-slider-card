@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.4.4';
+const VERSION = '1.4.5';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -456,7 +456,9 @@ const GRAPH_DEFAULTS = {
 const GRAPH = {
   BAR: 6, // šířka sloupce
   ZERO: 3, // odsazení nuly od vnější hrany slideru
-  TIP: 4, // kolik z konce sloupce musí být vidět nad popiskem, který ho překrývá, a mezera mezi koncem a čárou
+  TIP: 4, // kolik z konce sloupce musí být vidět nad popiskem, který ho překrývá, a mezera mezi koncem a svislicí
+  LINE: 14, // mezera mezi koncem sloupce a vodorovnou čárou nebo popiskem bodu, vejde se do ní viditelný kus svislice
+  COVER: 200, // cena popisků, které by zakryly celý graf, v pixelech výšky
   AUTO: [40, 56, 72, 88, 104], // výšky bez omezení; s viditelnými špičkami se vybírá, při které popisky zaberou nejméně
   LAYER: 20, // výška jednořádkové vrstvy popisků, použije se místo vrstev, které na straně grafu chybí
   SEARCH: 24, // kolik hodin zpět se hledá začátek průběhu
@@ -668,8 +670,9 @@ const lessCost = (a, b) => {
 /**
  * Hledá nejlepší rozložení: strany položek s position: auto (body i intervaly najednou) a varianty
  * umisťování. Nejdřív projde kombinace stran se základní variantou, pak na nejlepších kombinacích
- * zkusí ostatní varianty. Výsledek se pamatuje podle klíče (polohy a rozměry popisků); při změně dat
- * zůstane předchozí řešení, dokud není nové znatelně lepší, aby popisky neposkakovaly.
+ * zkusí ostatní varianty. Mezi řešeními, která nejsou vyšší, pak vybere to, které nejméně zakrývá graf.
+ * Výsledek se pamatuje podle klíče (polohy a rozměry popisků); při změně dat zůstane předchozí řešení,
+ * dokud není nové znatelně lepší, aby popisky neposkakovaly.
  */
 const solveLayout = (items, evaluate, variants, cache, key) => {
   const other = { above: 'below', below: 'above' };
@@ -680,9 +683,13 @@ const solveLayout = (items, evaluate, variants, cache, key) => {
     set(cache.flips);
     return cache.variant;
   }
+  const all = [];
   const run = (flips, variant) => {
     set(flips);
-    return { flips, variant, c: evaluate(variant) };
+    const { cost, cover, height } = evaluate(variant);
+    const result = { flips, variant, c: cost, cover, height };
+    all.push(result);
+    return result;
   };
   const tried = [];
   if (autos.length <= 10) {
@@ -720,9 +727,18 @@ const solveLayout = (items, evaluate, variants, cache, key) => {
       if (lessCost(r.c, best.c)) best = r;
     }
   }
+  // popisky mimo graf mají přednost, pokud kvůli nim karta není vyšší a žádný další popisek se nezkrátí
+  const total = (r) => r.c[1] + r.cover;
+  const { c: [lost], height } = best;
+  const allowed = (r) => r.c[0] <= lost && r.height <= height + 1;
+  const pick = () => all.filter(allowed).sort((a, b) => total(a) - total(b));
+  if (best.cover) {
+    for (const t of pick().slice(0, 8)) variants.forEach((variant) => run(t.flips, variant));
+    [best] = pick();
+  }
   if (cache.flips && cache.flips.length === autos.length) {
     const prev = run(cache.flips, cache.variant);
-    if (prev.c[0] <= best.c[0] && prev.c[1] <= best.c[1] + 6) best = prev;
+    if (prev.c[0] <= best.c[0] && total(prev) <= total(best) + 6) best = prev;
   }
   set(best.flips);
   Object.assign(cache, { key, flips: best.flips, variant: best.variant });
@@ -992,18 +1008,19 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     const lanes = lanesBy[name].filter((l) => l && l.length);
     const side = graph?.[name] || 0;
     const onGraph = (p) => side && p.l < graph.r && p.r > graph.l;
-    // čáry a popisek prvku; low a high = vzdálenost bližší a vzdálenější hrany od linky patra
+    // čáry a popisek prvku; low a high = vzdálenost bližší a vzdálenější hrany od linky patra, gap = mezera od konců sloupců pod ním
     const parts = (b) => {
-      if (b.kind === 'point') return [{ l: b.l, r: b.r, low: -b.h / 2, high: b.h / 2 }];
+      if (b.kind === 'point') return [{ l: b.l, r: b.r, low: -b.h / 2, high: b.h / 2, gap: GRAPH.LINE }];
       const low = b.mode === 'a' ? -b.h / 2 : b.mode === 'far' ? b.off : LIFT;
-      return [{ l: b.x1, r: b.x2, low: 0, high: 0 }, { l: b.tl, r: b.tr, low, high: low + b.h }];
+      return [{ l: b.x1 - 3, r: b.x2 + 3, low: 0, high: 0, gap: GRAPH.LINE, line: true },
+        { l: b.tl, r: b.tr, low, high: low + b.h, gap: GRAPH.TIP }];
     };
     // o kolik je potřeba část prvku odsunout od slideru, když leží ve vzdálenosti low až high
     const conflict = (p, low, high) => {
       if (overlap !== 'tips' || !onGraph(p)) return 0;
       const hidden = graph.cols.filter((c) => c[name] && c.l < p.r && c.r > p.l).map((c) => GRAPH.ZERO + c[name] * size)
-        .filter((tip) => tip > low - GRAPH.TIP / 2 && tip < high + GRAPH.TIP);
-      return hidden.length ? Math.max(...hidden) + GRAPH.TIP / 2 - low : 0;
+        .filter((tip) => tip > low - p.gap + 0.01 && tip < high + (p.line ? 2 * GRAPH.TIP : GRAPH.TIP));
+      return hidden.length ? Math.max(...hidden) + p.gap - low : 0;
     };
     // nejmenší vzdálenost linky od hrany patra (aspoň from), při které prvky graf překrývají jen dovoleným způsobem
     const settle = (items, from, base) => {
@@ -1020,6 +1037,7 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     const offset = overlap === 'none' && side ? GRAPH.ZERO + side * size : 0;
     let base = GAP + offset;
     let room = Infinity;
+    const covered = [];
     const dims = lanes.map((lane, n) => {
       const hasIv = lane.some((b) => b.kind === 'span');
       const pts = lane.filter((b) => b.kind === 'point');
@@ -1041,6 +1059,13 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
         return b.mode === 'a' ? N + b.h / 2 : N + (b.mode === 'far' ? b.off : LIFT) + b.h; // 'a' na čáře, ostatní nad čárou
       }));
       const edge = base + H - offset; // vnější hrana patra
+      if (side) {
+        for (const b of lane) {
+          const text = parts(b).pop();
+          const from = base + (b.up ?? N) + text.low;
+          covered.push({ l: text.l, r: text.r, low: from, high: from + b.h });
+        }
+      }
       base += H + LG;
       return { N, H, edge };
     });
@@ -1051,7 +1076,7 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     const stemEnd = (x, from) => Math.max(offset + STEM, ...(overlap === 'tips' && side ? graph.cols : [])
       .filter((c) => c[name] && c.l - 3 < x && x < c.r + 3)
       .map((c) => GRAPH.ZERO + c[name] * size).filter((tip) => tip < from).map((tip) => tip + GRAPH.TIP));
-    return { lanes, dims, extent, free, offset, stemEnd };
+    return { lanes, dims, extent, free, offset, stemEnd, covered };
   };
   // vyšší graf je lepší, jen když kvůli němu karta naroste o méně než polovinu rozdílu
   const price = (size) => layout('above', size).extent + layout('below', size).extent - size / 2;
@@ -1065,6 +1090,21 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
   const size = graph && layers ? layered() : sizes.length > 1 ? sizes.map((x) => [price(x), x]).reduce((a, b) => (b[0] < a[0] ? b : a))[1] : sizes[0];
   const above = layout('above', size);
   const below = layout('below', size);
+  // jaký díl plochy grafu zakrývají popisky; při plném překryvu se graf ještě protáhne do volného místa
+  const cover = () => {
+    const drawn = overlap === 'full' && !layers && cap === Infinity ? Math.max(size, Math.min(above.free, below.free)) : size;
+    let [area, hidden] = [0, 0];
+    for (const [name, { covered }] of [['above', above], ['below', below]]) {
+      for (const c of graph.cols) {
+        const top = GRAPH.ZERO + c[name] * drawn;
+        area += (c.r - c.l) * c[name] * drawn;
+        for (const p of covered) {
+          hidden += Math.max(0, Math.min(p.r, c.r) - Math.max(p.l, c.l)) * Math.max(0, Math.min(p.high, top) - Math.max(p.low, GRAPH.ZERO));
+        }
+      }
+    }
+    return GRAPH.COVER * hidden / area;
+  };
   const placed = intervals.filter((b) => b.mode);
   // posun do stran oproti poloze bez kolizí (u intervalů nad čárou a u bodů start, current, target)
   const shifted = [...placed.filter((b) => b.mode === 'lift'), ...points.filter((p) => PRIORITY.includes(p.key))];
@@ -1074,7 +1114,7 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     + placed.filter((i) => i.side === o.side && isInside(i, o) && o.lane <= i.lane).length, 0);
   const depth = [above, below].reduce((t, sd) => t + sd.lanes.reduce(
     (u, lane, n) => u + n * lane.filter((b) => b.kind === 'span').length, 0), 0);
-  return { above, below, size, cost: [Math.round(above.extent + below.extent - (layers ? 0 : size / 2) + shift + raise + 6 * swaps + 2 * depth)] };
+  return { above, below, size, cover: graph && overlap !== 'none' ? cover() : 0, height: above.extent + below.extent, cost: [Math.round(above.extent + below.extent - (layers ? 0 : size / 2) + shift + raise + 6 * swaps + 2 * depth)] };
 };
 
 class IntervalSliderCard extends HTMLElement {
@@ -1755,7 +1795,7 @@ class IntervalSliderCard extends HTMLElement {
       const plan = arrange(ctx, points, intervals, variant);
       // ztráta informace (skrytý nebo zkrácený popisek) má přednost před úpravou rozložení
       const lost = hidden.size * 100 + points.filter((p) => p.maxW).length;
-      return { hidden, plan, cost: [lost, ...plan.cost] };
+      return { hidden, plan, cost: [lost, ...plan.cost], cover: plan.cover, height: plan.height };
     };
     const all = [...measured, ...intervals];
     const shape = graph && [limits.sizes, limits.layers, limits.cap, ...[graph.l, graph.r].map(Math.round),
@@ -1767,7 +1807,7 @@ class IntervalSliderCard extends HTMLElement {
         for (const tight of [false, true]) variants.push({ far, nest, tight });
       }
     }
-    const variant = solveLayout(all, (x) => evaluate(x).cost, variants, cache, key);
+    const variant = solveLayout(all, evaluate, variants, cache, key);
     const { hidden, plan } = evaluate(variant);
     hidden.forEach((p) => { p.node.style.display = 'none'; });
     return { ctx, plan, total, height: plan.above.extent + ctx.barBox + plan.below.extent };

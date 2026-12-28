@@ -152,7 +152,7 @@ graph:
 | `start_time` | from the history | Entity with the start of the progress, for the `session` range and the value axis |
 | `end_time` | estimated | Entity with the expected end, for the `session` range |
 | `width` | `position` | Time axis only. `position`: the time range is drawn from `start` to `target` (`min` and `max` when they are missing). `full`: over the whole slider |
-| `overlap` | `tips` | How labels may cover the graph. `none`: not at all, labels and their lines are shifted by the height of the graph. `tips`: they may cover the bars, but no label or line reaches the end of any bar. `full`: the graph is drawn in the background and does not move them |
+| `overlap` | `tips` | How labels may cover the graph. `none`: not at all, labels and their lines are shifted by the height of the graph. `tips`: they may cover the bars, but no label or line reaches the end of any bar. `full`: the graph is drawn in the background and does not move them. With `tips` and `full`, automatic placement prefers the arrangement that covers the least of the graph without making the card taller |
 | `label_transparency` | 50 | Transparency of the background of all labels in %, used when the graph is on |
 | `color_from` | `card-background` | Color at the slider |
 | `color_to` | `fulfilled` | Color at the end of the bars, and color of the line |
