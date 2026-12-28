@@ -19,3 +19,6 @@ Planned changes, not implemented yet. A finished item is removed from here and r
      as dragging would stutter.
 4. **Past values in the progress graph.** Hover or click on a bar, or on a point of the line, shows the values that
    applied at that moment: the slider position, the intensity and the time.
+5. **Czech wording, for the next version.** Translate "slider" as "posuvník" in all Czech texts of the editor and the
+   card (section titles, labels, options, help and messages), in the correct grammatical form. The card name and the
+   configuration keys stay.
