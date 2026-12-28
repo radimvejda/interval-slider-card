@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.4.5';
+const VERSION = '1.4.6';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -259,6 +259,8 @@ const el = (tag, cls, parent) => {
   return e;
 };
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+/** Kraje úseku mezi startem a cílem; entity mohou být nastavené i obráceně, třeba z automatizace. */
+const ordered = ({ start, target }) => (start !== null && target !== null && start > target ? [target, start] : [start, target]);
 const percent = (v, d) => clamp(isNum(v) ? Number(v) : d, 0, 100);
 const isNum = (v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v));
 
@@ -1588,17 +1590,17 @@ class IntervalSliderCard extends HTMLElement {
     const base = isNum(eMin) ? Number(eMin) : v.min;
     const decimals = (String(step).split('.')[1] || '').length;
     const snap = (x, fn = Math.round) => Number((base + fn((x - base) / step) * step).toFixed(decimals));
-    const hard = hi;
+    const [first, last] = [lo, hi];
     const limit = this._config[key].current_limit;
     if (v.current !== null) {
       if (limit === 'min') lo = Math.max(lo, snap(v.current - 1e-9, Math.ceil));
       if (limit === 'max') hi = Math.min(hi, snap(v.current + 1e-9, Math.floor));
     }
-    if (key === 'start') hi = Math.min(hi, v.target ?? v.max); // start nejde za cíl
-    if (key === 'target' && v.start !== null) { // cíl nejde pod start, ani když to dovoluje current_limit
-      const floor = snap(v.start - 1e-9, Math.ceil);
-      lo = Math.max(lo, floor);
-      hi = Math.max(hi, Math.min(floor, hard));
+    // start nejde za cíl a cíl pod start, ani když to dovoluje current_limit; oba zůstávají v mezích své entity
+    if (key === 'start' && v.target !== null) hi = Math.max(first, Math.min(hi, snap(v.target + 1e-9, Math.floor)));
+    if (key === 'target' && v.start !== null) {
+      lo = Math.min(last, Math.max(lo, snap(v.start - 1e-9, Math.ceil)));
+      hi = Math.max(hi, lo);
     }
     return { info, range: { lo: Math.min(lo, hi), hi, step, snap } };
   }
@@ -1607,9 +1609,10 @@ class IntervalSliderCard extends HTMLElement {
     this._syncHistory(); // začátek průběhu se mohl posunout před načtenou historii
     const v = Object.fromEntries(KEYS.map((k) => [k, this._read(this._src[k])]));
     this._bounded = { start: v.min !== null, target: v.max !== null };
-    // rozsah slideru: chybějící min převezme start, chybějící max převezme cíl
-    v.min = v.min ?? v.start ?? 0;
-    v.max = v.max ?? v.target ?? 100;
+    // rozsah slideru: chybějící min převezme start, chybějící max převezme cíl (v obráceném pořadí naopak)
+    const [low, high] = ordered(v);
+    v.min = v.min ?? low ?? 0;
+    v.max = v.max ?? high ?? 100;
     for (const k of ['start', 'target']) {
       if (this._pending[k] !== null && v[k] === this._pending[k]) this._pending[k] = null;
       const live = this._drag?.key === k ? this._drag.value : this._pending[k];
@@ -1752,7 +1755,7 @@ class IntervalSliderCard extends HTMLElement {
         end = done > 0 ? from + (until - from) / done : until;
       }
     }
-    const [x, to] = width === 'full' ? [X(min), X(max)] : [X(start), X(target)];
+    const [x, to] = (width === 'full' ? [min, max] : ordered({ start, target })).map(X);
     // když průběh trvá déle, graf pokračuje za cíl; na konci slideru se začne zhušťovat
     const scale = Math.min((to - x) / (end - from), (X(max) - x) / (until - from));
     return scale > 0 ? timeColumns(intensity, { from, until, anchor: range === 'session' ? from : 0, x, scale, pitch, gap }) : null;
@@ -2032,9 +2035,9 @@ class IntervalSliderCard extends HTMLElement {
     this._bar.style.top = `${barTop}px`;
 
     // vyplněná část: start (nebo min) → current, světlejší current → target; vše před startem a za cílem je podklad
-    const s = v.start ?? v.min;
+    const [low, tgt] = ordered(v);
+    const s = low ?? v.min;
     const cur = v.current;
-    const tgt = v.target;
     const solid = Math.max(s, cur !== null ? (tgt !== null ? Math.min(cur, tgt) : cur) : tgt ?? s);
     const light = Math.max(solid, tgt !== null && cur !== null ? Math.max(cur, tgt) : solid);
     Object.assign(this._segCur.style, { left: `${pct(s) * 100}%`, width: `${(pct(solid) - pct(s)) * 100}%` });
@@ -2057,8 +2060,12 @@ class IntervalSliderCard extends HTMLElement {
       th.setAttribute('aria-valuenow', value);
       th.setAttribute('aria-valuetext', `${value.toLocaleString(this._hass.locale?.language)} ${this._unit()}`.trim());
     };
-    place('target', Math.max(X(v.target ?? v.min) - this._ho, INSET + this._ho));
-    place('start', Math.min(X(v.start ?? v.min) + this._ho, ctx.W - INSET - this._ho));
+    // úchyty jsou zanořené do vyplněné části: na jejím levém kraji doprava, na pravém doleva
+    const left = (value) => Math.min(X(value ?? v.min) + this._ho, ctx.W - INSET - this._ho);
+    const right = (value) => Math.max(X(value ?? v.min) - this._ho, INSET + this._ho);
+    const reversed = low !== v.start;
+    place('target', (reversed ? left : right)(v.target));
+    place('start', (reversed ? right : left)(v.start));
     this._bar.style.cursor = this._movable().length ? 'pointer' : '';
   }
 
@@ -2091,9 +2098,9 @@ class IntervalSliderCard extends HTMLElement {
   /** Úchyt, který stisk chytí: ten se středem nejblíž prstu; null = kryjí se a rozhodne až směr tažení. */
   _pickThumb(own, x) {
     if (this._movable().length < 2) return own;
-    const { start, target } = this._values;
+    const [low, high] = ordered(this._values);
     const [s, t] = [this._thumbX('start'), this._thumbX('target')];
-    if (start >= target || Math.abs(s - t) <= 1) return null;
+    if (low === high || Math.abs(s - t) <= 1) return null;
     return Math.abs(x - s) < Math.abs(x - t) ? 'start' : 'target';
   }
 
@@ -2114,7 +2121,7 @@ class IntervalSliderCard extends HTMLElement {
       const p = (x - INSET) / (this._width - 2 * INSET);
       const { lo, hi, snap } = this._ctrl[key].range;
       const value = clamp(snap(min + p * (max - min)), lo, hi);
-      this._drag = { key, value };
+      this._drag = { key, value, moved: true };
       this._values[key] = value;
       this._layout();
     };
@@ -2139,7 +2146,11 @@ class IntervalSliderCard extends HTMLElement {
       if (!drag?.key) return;
       // šipky na klávesnici pak ovládají úchyt, který se opravdu posunul
       if (drag.key !== own) this._thumbs[drag.key].focus({ preventScroll: true });
-      this._commit(drag.key, drag.value);
+      if (!drag.moved) return this._update();
+      // druhý bod se mohl během tažení změnit, meze se berou z posledních stavů
+      this._update();
+      const { lo, hi } = this._ctrl[drag.key].range;
+      this._commit(drag.key, clamp(drag.value, lo, hi));
     });
     t.addEventListener('pointercancel', () => { this._drag = null; this._update(); });
     t.addEventListener('keydown', (e) => {

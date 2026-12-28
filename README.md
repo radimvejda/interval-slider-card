@@ -50,7 +50,9 @@ When `max` is missing, the range ends at `target` (or 100 without a target).
 `climate`, `fan` or `cover`. The card writes only to these two entities.
 The `start` handle needs `min` and the `target` handle needs `max`. Without it the handle is turned off and the card
 shows a message; `show_handle: false` hides both.
-The two handles never cross: `start` stops at `target` and `target` stops at `start`.
+The two handles never cross: `start` stops at `target` and `target` stops at `start`. When the entities are set the other
+way round outside the card, for example by an automation, the card draws the part between them and does not change them.
+Dragging either handle puts them back in order.
 
 ## Card options
 

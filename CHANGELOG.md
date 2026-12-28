@@ -6,6 +6,16 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.6
+
+### Fixed
+
+- When `target` is below `start`, for example after a change outside the card, the part between them is drawn, including
+  the progress graph, and the range without `min` or `max` stays valid.
+- With `target` below `start`, dragging a handle moves that handle, not the other one, and puts the two back in order.
+- `start` and `target` stay in order when the other one changes while a handle is being dragged.
+- Next to the other handle, a handle stops at a value that matches its step and the limits of its entity.
+
 ## 1.4.5
 
 ### Changed
