@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.4.7';
+const VERSION = '1.4.8';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -130,14 +130,15 @@ const STRINGS = {
     // rozbalovací bloky editoru
     groups: {
       current: 'Current value', label: 'Name and label', icon: 'Icon', style: 'Appearance', actions: 'Interactions',
-      look: 'Card appearance', height: 'Card height', card_actions: 'Card controls and interactions', graph: 'Progress graph', graph_size: 'Graph size',
+      slider: 'Slider', points: 'Points', intervals: 'Intervals',
+      look: 'Card appearance', height: 'Card height', card_actions: 'Card interactions', graph: 'Progress graph', graph_size: 'Graph size',
     },
     labels: {
       title: 'Title', value: 'Value', entity: 'Entity', attribute: 'Attribute', label: 'Label', icon: 'Icon', name: 'Name',
       show_icon: 'Show icon', show_value: 'Show main value', show_handle: 'Show handle',
       show_name: 'Show entity name', label_position: 'Label position', position: 'Position',
       tap_action: 'Tap behavior', hold_action: 'Hold behavior', double_tap_action: 'Double tap behavior',
-      entities: 'More entities', intervals: 'Intervals', current_limit: 'Limit relative to the current value',
+      entities: 'More entities', current_limit: 'Limit relative to the current value',
       step: 'Step', current_color: 'Fill color', target_color: 'Target part color', bar_height: 'Slider thickness',
       block_font_size: 'Font size', font_size: 'Font size', color: 'Color', line_color: 'Line color',
       short_stems: 'Short vertical lines (within their own layer)', layer_gap: 'Min. gap between layers (px)',
@@ -215,14 +216,15 @@ const STRINGS = {
     points: { min: 'Minimum', start: 'Start', current: 'Aktuální', target: 'Cíl', max: 'Maximum' },
     groups: {
       current: 'Aktuální hodnota', label: 'Název a popisek', icon: 'Ikona', style: 'Vzhled', actions: 'Interakce',
-      look: 'Vzhled karty', height: 'Výška karty', card_actions: 'Ovládání a interakce karty', graph: 'Graf průběhu', graph_size: 'Rozměry grafu',
+      slider: 'Slider', points: 'Body', intervals: 'Intervaly',
+      look: 'Vzhled karty', height: 'Výška karty', card_actions: 'Interakce karty', graph: 'Graf průběhu', graph_size: 'Rozměry grafu',
     },
     labels: {
       title: 'Nadpis', value: 'Hodnota', entity: 'Entita', attribute: 'Atribut', label: 'Popisek', icon: 'Ikona', name: 'Název',
       show_icon: 'Zobrazit ikonu', show_value: 'Zobrazit hlavní hodnotu', show_handle: 'Zobrazit úchyt',
       show_name: 'Zobrazit název entity', label_position: 'Umístění popisku', position: 'Umístění',
       tap_action: 'Akce po klepnutí', hold_action: 'Akce po podržení', double_tap_action: 'Akce po dvojkliku',
-      entities: 'Další entity', intervals: 'Intervaly', current_limit: 'Omezení vůči aktuální hodnotě',
+      entities: 'Další entity', current_limit: 'Omezení vůči aktuální hodnotě',
       step: 'Krok', current_color: 'Barva vyplnění', target_color: 'Barva cílové části', bar_height: 'Tloušťka slideru',
       block_font_size: 'Velikost písma', font_size: 'Velikost písma', color: 'Barva', line_color: 'Barva čar',
       short_stems: 'Krátké svislice (jen v rámci své vrstvy)', layer_gap: 'Min. mezera mezi vrstvami (px)',
@@ -2344,27 +2346,37 @@ const makeSchema = (raw, t) => {
   const session = timed && graph.time_range === 'session';
   return [
     sel('title', TEXT),
-    section('min', t.points.min),
-    section('start', t.points.start, { handle: true }),
-    section('current', t.groups.current),
-    section('target', t.points.target, { handle: true }),
-    section('max', t.points.max),
-    sel('intervals', {
-      object: {
-        multiple: true,
-        label_field: 'from',
-        description_field: 'to',
-        fields: fields(t.interval_labels, {
-          from: [choice(t.points), { required: true }],
-          to: [choice(t.points), { required: true }],
-          label: [TEXT],
-          position: [positions, { default: 'auto' }],
-          line_color: [colors, { default: 'expected' }],
-          block_font_size: [TEXT],
-          entities: [items],
-        }),
-      },
-    }),
+    group('slider_group', t.groups.slider, [
+      sel('bar_height', { number: { mode: 'box', min: 2, max: 80, step: 1, unit_of_measurement: 'px' } }),
+      sel('current_color', { ui_color: {} }),
+      only(known('target'), sel('target_color', { ui_color: {} })),
+      only(handleOn('start') || handleOn('target'), sel('step', { number: { mode: 'box', min: 0.001, step: 'any' } })),
+    ]),
+    { ...group('points_group', t.groups.points, [
+      section('min', t.points.min),
+      section('start', t.points.start, { handle: true }),
+      section('current', t.groups.current),
+      section('target', t.points.target, { handle: true }),
+      section('max', t.points.max),
+    ]), expanded: true },
+    group('intervals_group', t.groups.intervals, [
+      sel('intervals', {
+        object: {
+          multiple: true,
+          label_field: 'from',
+          description_field: 'to',
+          fields: fields(t.interval_labels, {
+            from: [choice(t.points), { required: true }],
+            to: [choice(t.points), { required: true }],
+            label: [TEXT],
+            position: [positions, { default: 'auto' }],
+            line_color: [colors, { default: 'expected' }],
+            block_font_size: [TEXT],
+            entities: [items],
+          }),
+        },
+      }),
+    ]),
     {
       type: 'expandable',
       name: 'graph',
@@ -2397,24 +2409,20 @@ const makeSchema = (raw, t) => {
     },
     group('look_group', t.groups.look, [
       sel('theme', { theme: {} }),
-      sel('current_color', { ui_color: {} }),
-      only(known('target'), sel('target_color', { ui_color: {} })),
-      sel('line_color', colors),
-      sel('bar_height', { number: { mode: 'box', min: 2, max: 80, step: 1, unit_of_measurement: 'px' } }),
-      sel('show_name', BOOL),
       sel('show_icon', BOOL),
       sel('state_color', BOOL),
+      sel('show_name', BOOL),
       sel('font_size', TEXT),
-      sel('layer_gap', { number: { mode: 'box', min: 0, step: 'any' } }),
+      sel('line_color', colors),
       sel('short_stems', BOOL),
-    ]),
-    group('height_group', t.groups.height, [
-      sel('height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
-      only(!config.height, sel('min_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } })),
-      only(!config.height, sel('keep_height', BOOL)),
+      sel('layer_gap', { number: { mode: 'box', min: 0, step: 'any' } }),
+      group('height_group', t.groups.height, [
+        sel('height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
+        only(!config.height, sel('min_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } })),
+        only(!config.height, sel('keep_height', BOOL)),
+      ]),
     ]),
     group('card_actions_group', t.groups.card_actions, [
-      only(handleOn('start') || handleOn('target'), sel('step', { number: { mode: 'box', min: 0.001, step: 'any' } })),
       sel('tap_action', ACTION), sel('hold_action', ACTION), sel('double_tap_action', ACTION),
     ]),
   ];
@@ -2470,7 +2478,7 @@ class IntervalSliderCardEditor extends HTMLElement {
         + 'background:color-mix(in srgb,var(--warning-color,#ffa600) 20%,transparent)';
       this._form = el('ha-form', '', this);
       this._form.addEventListener('focusout', () => this._checkThickness());
-      this._form.computeLabel = (s) => this._t.labels[s.name] || s.title || s.name;
+      this._form.computeLabel = (s) => (s.name === 'intervals' ? '' : this._t.labels[s.name] || s.title || s.name); // seznam pojmenovává nadpis jeho sekce
       this._form.computeHelper = (s) => {
         if (s.name === 'value') return this._t.value_help.point;
         if (s.needs) return this._t.handle_needs(this._t.points[s.needs]);

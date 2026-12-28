@@ -6,6 +6,14 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.8
+
+### Changed
+
+- Visual editor: the options are in the sections `Slider`, `Points`, `Intervals`, `Progress graph`, `Card appearance` and
+  `Card interactions`. The slider thickness, its colors and the step are in `Slider`, and the card height is in
+  `Card appearance`. The configuration does not change.
+
 ## 1.4.7
 
 ### Changed
