@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.4.10';
+const VERSION = '1.5.0';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -136,7 +136,7 @@ const STRINGS = {
     labels: {
       title: 'Title', value: 'Value', entity: 'Entity', attribute: 'Attribute', label: 'Label', icon: 'Icon', name: 'Name',
       show_icon: 'Show icon', show_value: 'Show main value', show_handle: 'Show handle',
-      show_name: 'Show entity name', label_position: 'Label position', position: 'Position',
+      show_name: 'Show entity name', label_position: 'Label position', position: 'Position', layer: 'Layer',
       tap_action: 'On tap', hold_action: 'On hold', double_tap_action: 'On double tap',
       entities: 'More entities', current_limit: 'Limit relative to the current value',
       step: 'Step', current_color: 'Fill color', target_color: 'Target part color', bar_height: 'Slider thickness',
@@ -164,6 +164,7 @@ const STRINGS = {
       intensity: 'The graph shows the history of this entity, for example the power. Empty: no graph.',
       start_time: 'Time when it started. Empty: found in the history of the last 24 hours.',
       end_time: 'Expected end. Empty: estimated from the progress so far.',
+      layer: '1 is next to the slider, together with the points. The interval stays in its layer: its text is shortened or it is hidden when there is not enough room.',
       width: 'From start to target: when the progress takes longer than expected, the graph continues past the target.',
       max_height: 'Empty: uses the free space.',
       max_layers: 'The real height of this many label layers on the side of the graph. With both limits set, the lower one applies.',
@@ -222,7 +223,7 @@ const STRINGS = {
     labels: {
       title: 'Nadpis', value: 'Hodnota', entity: 'Entita', attribute: 'Atribut', label: 'Popisek', icon: 'Ikona', name: 'Název',
       show_icon: 'Zobrazit ikonu', show_value: 'Zobrazit hlavní hodnotu', show_handle: 'Zobrazit úchyt',
-      show_name: 'Zobrazit název entity', label_position: 'Umístění popisku', position: 'Umístění',
+      show_name: 'Zobrazit název entity', label_position: 'Umístění popisku', position: 'Umístění', layer: 'Vrstva',
       tap_action: 'Po klepnutí', hold_action: 'Po podržení', double_tap_action: 'Po dvojkliku',
       entities: 'Další entity', current_limit: 'Omezení vůči aktuální hodnotě',
       step: 'Krok', current_color: 'Barva vyplnění', target_color: 'Barva cílové části', bar_height: 'Tloušťka posuvníku',
@@ -249,6 +250,7 @@ const STRINGS = {
       intensity: 'Graf ukazuje historii této entity, například výkon. Prázdné: bez grafu.',
       start_time: 'Čas začátku průběhu. Prázdné: najde se v historii za posledních 24 hodin.',
       end_time: 'Očekávaný konec. Prázdné: odhadne se z dosavadního průběhu.',
+      layer: '1 je u posuvníku, spolu s body. Interval ve své vrstvě zůstane: když se do ní nevejde, text se zkrátí nebo se interval skryje.',
       width: 'Od startu k cíli: když průběh trvá déle, než se čekalo, graf pokračuje za cíl.',
       max_height: 'Prázdné: využije volné místo.',
       max_layers: 'Skutečná výška tolika vrstev popisků na straně grafu. Při vyplnění obou omezení platí to nižší.',
@@ -293,7 +295,7 @@ const ENTRY_KEYS = ['entity', 'value', 'name', 'attribute', 'unit', 'icon', 'sho
   'font_weight', 'color', 'name_font_size', 'name_color', ...ACTIONS];
 const POINT_KEYS = [...ENTRY_KEYS, 'label', 'label_position', 'show_value', 'show_handle', 'current_limit',
   'block_font_size', 'line_color', 'position', 'entities'];
-const INTERVAL_KEYS = ['from', 'to', 'label', 'line_color', 'block_font_size', 'position', 'entities'];
+const INTERVAL_KEYS = ['from', 'to', 'label', 'line_color', 'block_font_size', 'position', 'layer', 'entities'];
 const GRAPH_KEYS = ['intensity', 'chart_type', 'axis', 'time_range', 'hours_to_show', 'start_time', 'end_time', 'width',
   'color_from', 'color_to', 'transparency', 'overlap', 'label_transparency',
   'max_height', 'max_layers', 'bar_gap'];
@@ -309,6 +311,9 @@ const ENUMS = {
   chart_type: ['bar', 'line'], overlap: ['none', 'tips', 'full'],
   axis: ['value', 'time'], time_range: ['session', 'hours'], width: ['position', 'full'],
 };
+
+const LAYERS = 5; // kolik vrstev jde intervalu určit
+const layerOf = (v) => (Number.isInteger(Number(v)) && v >= 1 && v <= LAYERS ? Number(v) : 0); // 0 = vybere karta
 
 // vzdálenost dvou slov včetně prohození sousedních písmen
 const distance = (a, b) => {
@@ -382,6 +387,7 @@ const sanitize = (config) => {
       const i = fix(raw, INTERVAL_KEYS, where);
       if ('from' in i) i.from = fixValue(i.from, KEYS, `${where}, from`);
       if ('to' in i) i.to = fixValue(i.to, KEYS, `${where}, to`);
+      if (!isEmpty(i.layer) && i.layer !== 'auto' && !layerOf(i.layer)) report(unknown, `${where}, layer`, 'value_unknown', i.layer);
       if (i.entities) i.entities = entries(i.entities, `${where}, entities`);
       return i;
     });
@@ -474,7 +480,7 @@ const GRAPH = {
   LINE: 14, // mezera mezi koncem sloupce a vodorovnou čárou nebo popiskem bodu, vejde se do ní viditelný kus svislice
   COVER: 200, // cena popisků, které by zakryly celý graf, v pixelech výšky
   AUTO: [40, 56, 72, 88, 104], // výšky bez omezení; s viditelnými špičkami se vybírá, při které popisky zaberou nejméně
-  LAYER: 20, // výška jednořádkové vrstvy popisků, použije se místo vrstev, které na straně grafu chybí
+  LAYER: 20, // výška jednořádkové vrstvy popisků, použije se místo prázdných vrstev a těch, které na straně grafu chybí
   SEARCH: 24, // kolik hodin zpět se hledá začátek průběhu
   LOW: 16, // nejmenší výška, na kterou ho stlačí pevná výška karty
 };
@@ -855,6 +861,48 @@ const resolvePoints = (ctx, points) => {
   return hidden;
 };
 
+const SP = 4; // mezera mezi popiskem intervalu a sousedním textem
+
+/**
+ * Body uhnou do stran intervalům s určenou první vrstvou: v nejširší mezeře mezi popisky bodů se sousedé odsunou jen
+ * o tolik, kolik popisku intervalu chybí. Svislice bodu přitom zůstane pod jeho popiskem. Nejdřív dostane každý interval
+ * místo aspoň na zkrácený popisek, potom od nejužšího na celý; co už některý má, mu další nevezme.
+ */
+const makeRoom = (ctx, points, intervals) => {
+  const first = intervals.filter((b) => b.layer === 1).sort((a, b) => (a.x2 - a.x1) - (b.x2 - b.x1));
+  const edge = 2 + SP;
+  const lowest = new Map(); // kam nejdál doleva smí levá hrana bodu kvůli místu intervalu před ním
+  const highest = new Map(); // totéž pro pravou hranu a interval za ním
+  for (const [b, width] of [...first.map((o) => [o, Math.min(o.w, ctx.MINW)]), ...first.map((o) => [o, o.w])]) {
+    const on = points.filter((p) => p.side === b.side).sort((x, y) => x.c - y.c);
+    const [from, to] = b.fits ? [b.x1 + ctx.PAD, b.x2 - ctx.PAD] : [b.x2 - ctx.PAD - b.w, b.x1 + ctx.PAD + b.w];
+    const start = (p) => Math.max(from, p ? bounds(p)[1] + edge : from);
+    const end = (q) => Math.min(to, q ? bounds(q)[0] - edge : to);
+    const slots = [null, ...on].map((p, i) => {
+      const q = on[i];
+      const [l, e] = [start(p), end(q)];
+      if (Math.min(e, b.x2) <= Math.max(l, b.x1) - 2 * ctx.OVER - SP) return null;
+      const [before, after] = [on[i - 2], on[i + 1]];
+      const left = p && l > from ? Math.max(0, bounds(p)[0]
+        - Math.max(feasible(ctx, p, p.mid)[0], before ? bounds(before)[1] + ctx.SPACE : 0, lowest.get(p)?.() ?? 0)) : 0;
+      const right = q && e < to ? Math.max(0, Math.min(feasible(ctx, q, q.mid)[1] + q.w,
+        after ? bounds(after)[0] - ctx.SPACE : ctx.W, highest.get(q)?.() ?? ctx.W) - bounds(q)[1]) : 0;
+      return { p, q, left, right, need: Math.max(0, width - (e - l)), room: Math.min(width, e - l + left + right) };
+    }).filter(Boolean);
+    if (!slots.length) continue;
+    const { p, q, left, right, need, room } = slots.reduce((x, y) => (y.room > x.room || (y.room === x.room && y.need < x.need) ? y : x));
+    const byLeft = Math.min(left, Math.max(need / 2, need - right));
+    if (p) {
+      p.c -= byLeft;
+      highest.set(p, () => end(q) - room - edge);
+    }
+    if (q) {
+      q.c += Math.min(right, need - byLeft);
+      lowest.set(q, () => start(p) + room + edge);
+    }
+  }
+};
+
 /**
  * Umístění do pater (vrstev) nad / pod sliderem. Strany jsou už určené (item.side).
  * Intervaly se osazují od nejširších k nejužším. Popisek intervalu:
@@ -862,6 +910,7 @@ const resolvePoints = (ctx, points) => {
  *  2. úzký: nad čárou na střed, a když koliduje s jinými texty, posune se jen tolik, kolik je nutné
  *     (stejně jako popisky bodů); nejdál ke kraji intervalu
  *  3. nejde-li to, další patro
+ * Interval s určenou vrstvou v ní zůstane: osazuje se první, ostatní mu uhnou, a co se nevejde, se zkrátí nebo skryje.
  * Varianty, mezi kterými se vybírá podle ceny:
  *  nest  - vnější (obalující) interval je dál od slideru než to, co obaluje; bez nest se pořadí může prohodit
  *  tight - popisek se smí posunout do strany jen málo, jinak jde do dalšího patra
@@ -906,7 +955,6 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
    * s pevným textem nebo se sousedem, posune se jen o nutnou vzdálenost, nejdál ke kraji svého intervalu.
    * Vrací Map(popisek -> levá hrana), nebo null, když to nejde.
    */
-  const SP = 4;
   const solveLane = (items) => {
     const lifted = items.filter((b) => b.mode === 'lift').sort((a, b) => a.mid - b.mid).map((b) => {
       let lo = Math.max(WALL_L, b.x2 - PAD - b.w);
@@ -982,6 +1030,55 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
       }
     }
   };
+  /**
+   * Místo v určené vrstvě, nebo null, když se tam interval nevejde ani zkrácený. Vodorovná čára smí vést za popisky bodů
+   * (kreslí se jen mezi nimi), nesmí se ale překrývat s čárou jiného intervalu.
+   */
+  const findFixed = (b) => {
+    const lane = lanesBy[b.side][b.layer - 1] || [];
+    if (lane.some((o) => o.kind === 'span' && ov({ l: b.x1, r: b.x2 }, { l: o.x1, r: o.x2 }))) return null;
+    const attempt = (m) => {
+      Object.assign(b, { mode: m.mode, tl: m.tl, tr: m.tr });
+      const pos = solveLane([...lane, b]);
+      b.mode = null;
+      return pos && { sd: b.side, lane: b.layer - 1, m, pos };
+    };
+    for (const m of modesFor(b)) {
+      const found = !lane.some((o) => clash(o, { parts: [m.parts[1]] })) && attempt(m);
+      if (found) return found;
+    }
+    // volná místa mezi texty vrstvy
+    const gaps = [];
+    let from = WALL_L;
+    for (const [l, e] of [...lane.map((o) => [o.tl - SP, o.tr + SP]).sort((x, y) => x[0] - y[0]), [WALL_R, WALL_R]]) {
+      if (l > from) gaps.push([from, l]);
+      from = Math.max(from, e);
+    }
+    const min = Math.min(b.w, ctx.MINW);
+    const line = { k: 'L', l: b.x1, r: b.x2, iv: true };
+    // na čáře mezi svislicemi, jinak nad čárou, kde smí přesahovat kraje intervalu
+    const options = [
+      ...gaps.map(([l, e]) => [Math.max(l, b.x1 + PAD), Math.min(e, b.x2 - PAD)])
+        .map(([l, e]) => ({ mode: 'a', k: 'T', w: Math.min(b.w, e - l), lo: l, hi: e })),
+      ...gaps.map(([l, e]) => {
+        const w = Math.min(b.w, e - l);
+        return { mode: 'lift', k: 'M', w, lo: Math.max(l, b.x2 - PAD - w), hi: Math.min(e, b.x1 + PAD + w) };
+      }),
+    ].filter((o) => o.w >= min && o.hi - o.lo >= o.w - 0.01)
+      .sort((x, y) => (x.mode === y.mode ? y.w - x.w : x.mode === 'a' ? -1 : 1));
+    for (const { mode, k, w, lo, hi } of options) {
+      const tl = clamp(b.mid - w / 2, lo, Math.max(lo, hi - w));
+      b.w = w;
+      const found = attempt({ mode, tl, tr: tl + w, parts: [line, { k, l: tl, r: tl + w, iv: true }] });
+      if (found) {
+        b.c = tl + w / 2;
+        b.maxW = w < b.w0 ? w : 0;
+        return found;
+      }
+      b.w = b.w0;
+    }
+    return null;
+  };
   const commit = (b, best) => {
     Object.assign(b, { mode: best.m.mode, tl: best.m.tl, tr: best.m.tr, parts: best.m.parts, side: best.sd, lane: best.lane });
     (lanesBy[best.sd][best.lane] = lanesBy[best.sd][best.lane] || []).push(b);
@@ -996,7 +1093,7 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     commit(b, find(b, b.side));
     // širší (vnější) interval je vždy dál od slideru než intervaly, které obaluje
     for (const o of nest ? placedIv(b.side) : []) {
-      if (isInside(b, o) && o.lane <= b.lane) {
+      if (!o.layer && isInside(b, o) && o.lane <= b.lane) {
         remove(o);
         placeItem(o);
       }
@@ -1010,16 +1107,24 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     const items = intervals.filter((b) => b.side === sd).sort((a, b) => (a.x2 - a.x1) - (b.x2 - b.x1));
     items.forEach((b) => {
       const kids = items.filter((o) => o !== b && isInside(o, b));
-      b.floor = nest && kids.length ? 1 + Math.max(...kids.map((o) => o.floor)) : 0;
+      b.floor = b.layer ? b.layer - 1 : nest && kids.length ? 1 + Math.max(...kids.map((o) => o.floor)) : 0;
     });
   }
-  [...intervals].sort((a, b) => (b.x2 - b.x1) - (a.x2 - a.x1)).forEach(placeItem);
+  // určené vrstvy od nejužších: kde se čáry překrývají, zmizí širší interval, stejně jako při pevné výšce karty
+  const hidden = intervals.filter((b) => b.layer).sort((a, b) => (a.x2 - a.x1) - (b.x2 - b.x1)).filter((b) => {
+    const place = findFixed(b);
+    if (place) commit(b, place);
+    return !place;
+  });
+  intervals.filter((b) => !b.layer).sort((a, b) => (b.x2 - b.x1) - (a.x2 - a.x1)).forEach(placeItem);
 
   // rozměry pater: N = vzdálenost vodorovných čar od hrany patra, H = celková výška patra.
   // Popisky jsou vždy vystředěné na čáře (nebo nad ní); vyšší popisek si vyžádá delší svislici.
   const { graph, overlap, sizes, layers, cap } = ctx.graph;
   const layout = (name, size) => {
-    const lanes = lanesBy[name].filter((l) => l && l.length);
+    // prázdná vrstva pod určenou vrstvou si drží místo, ostatní prázdné se vynechají
+    const kept = Math.max(0, ...intervals.filter((b) => b.layer && b.mode && b.side === name).map((b) => b.layer));
+    const lanes = Array.from(lanesBy[name], (l) => l || []).filter((l, n) => l.length || n < kept);
     const side = graph?.[name] || 0;
     const onGraph = (p) => side && p.l < graph.r && p.r > graph.l;
     // čáry a popisek prvku; low a high = vzdálenost bližší a vzdálenější hrany od linky patra, gap = mezera od konců sloupců pod ním
@@ -1053,6 +1158,10 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     let room = Infinity;
     const covered = [];
     const dims = lanes.map((lane, n) => {
+      if (!lane.length) {
+        base += GRAPH.LAYER + LG;
+        return { N: 0, H: GRAPH.LAYER, edge: base - LG - offset };
+      }
       const hasIv = lane.some((b) => b.kind === 'span');
       const pts = lane.filter((b) => b.kind === 'point');
       let N = hasIv ? (n === 0 ? N0 : NI) : 0;
@@ -1128,7 +1237,10 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     + placed.filter((i) => i.side === o.side && isInside(i, o) && o.lane <= i.lane).length, 0);
   const depth = [above, below].reduce((t, sd) => t + sd.lanes.reduce(
     (u, lane, n) => u + n * lane.filter((b) => b.kind === 'span').length, 0), 0);
-  return { above, below, size, cover: graph && overlap !== 'none' ? cover() : 0, height: above.extent + below.extent, cost: [Math.round(above.extent + below.extent - (layers ? 0 : size / 2) + shift + raise + 6 * swaps + 2 * depth)] };
+  // čára určené vrstvy vedená za popiskem bodu, který není na jejím kraji
+  const crossed = placed.filter((b) => b.layer === 1)
+    .reduce((t, b) => t + points.filter((p) => p.side === b.side && p.mid > b.x1 + 1 && p.mid < b.x2 - 1).length, 0);
+  return { above, below, size, hidden, crossed, cover: graph && overlap !== 'none' ? cover() : 0, height: above.extent + below.extent, cost: [Math.round(above.extent + below.extent - (layers ? 0 : size / 2) + shift + raise + 6 * swaps + 2 * depth)] };
 };
 
 class IntervalSliderCard extends HTMLElement {
@@ -1529,7 +1641,7 @@ class IntervalSliderCard extends HTMLElement {
       return { key, kind: 'point', lineColor: lc, pos: pickPos(position, 'auto'), def: 'below', show: rows.length > 0, ...block(inline ? '' : label, rows, bfs) };
     });
     this._intervals = (c.intervals || []).filter((i) => i.from && i.to).map((i) => ({
-      from: i.from, to: i.to, kind: 'span', lineColor: i.line_color, pos: pickPos(i.position, 'auto'), def: 'above',
+      from: i.from, to: i.to, kind: 'span', lineColor: i.line_color, pos: pickPos(i.position, 'auto'), def: 'above', layer: layerOf(i.layer),
       ...block(i.label, i.entities, i.block_font_size),
     }));
     this._ids = [...ids];
@@ -1795,14 +1907,16 @@ class IntervalSliderCard extends HTMLElement {
     // Strany všech položek s position: auto se hledají společně. Jedna kombinace = strany bodů a intervalů;
     // vyhodnotí se kolize bodů a umístění do vrstev a porovná se cena. Body mají jedinou přednost:
     // jsou vždy v první vrstvě u slideru (na které straně, je jedno).
+    const all = [...measured, ...intervals];
     const evaluate = (variant) => {
-      measured.forEach((p) => {
-        p.w = p.w0;
-        p.maxW = 0;
-        placeBlock(ctx, p);
+      all.forEach((b) => {
+        b.w = b.w0;
+        b.maxW = 0;
+        placeBlock(ctx, b);
       });
       const hidden = resolvePoints(ctx, measured);
       const points = measured.filter((p) => !hidden.has(p));
+      makeRoom(ctx, points, intervals);
       points.forEach((p) => {
         const [l, r] = bounds(p);
         p.l = l - 2;
@@ -1810,10 +1924,10 @@ class IntervalSliderCard extends HTMLElement {
       });
       const plan = arrange(ctx, points, intervals, variant);
       // ztráta informace (skrytý nebo zkrácený popisek) má přednost před úpravou rozložení
-      const lost = hidden.size * 100 + points.filter((p) => p.maxW).length;
+      plan.hidden.forEach((i) => hidden.add(i));
+      const lost = hidden.size * 100 + [...points, ...intervals].filter((b) => b.maxW).length + plan.crossed;
       return { hidden, plan, cost: [lost, ...plan.cost], cover: plan.cover, height: plan.height };
     };
-    const all = [...measured, ...intervals];
     const shape = graph && [limits.sizes, limits.layers, limits.cap, ...[graph.l, graph.r].map(Math.round),
       ...graph.cols.flatMap((c) => [c.above, c.below].map((part) => Math.round(part * 50)))];
     const key = [W, shape, ...all.map((b) => [b.pos, b.def, Math.round(b.x1), Math.round(b.x2), Math.round(b.w0 ?? b.w), Math.round(b.h)].join(':'))].join('|');
@@ -1825,7 +1939,7 @@ class IntervalSliderCard extends HTMLElement {
     }
     const variant = solveLayout(all, evaluate, variants, cache, key);
     const { hidden, plan } = evaluate(variant);
-    hidden.forEach((p) => { p.node.style.display = 'none'; });
+    hidden.forEach((b) => { b.node.style.display = 'none'; });
     return { ctx, plan, total, height: plan.above.extent + ctx.barBox + plan.below.extent };
   }
 
@@ -2015,20 +2129,34 @@ class IntervalSliderCard extends HTMLElement {
             if (dir * (from - to) > 0) this._line(b.mid, to, b.mid, from, b.line);
             continue;
           }
+          // za popisky bodů ve stejné vrstvě se čáry nekreslí
+          const behind = lane.filter((p) => p.kind === 'point');
+          const level = (from, to) => {
+            let x = from;
+            for (const p of [...behind].sort((o, q) => o.l - q.l)) {
+              if (p.r <= x || p.l >= to) continue;
+              if (p.l > x) this._line(x, yl, p.l, yl, b.line);
+              x = p.r;
+            }
+            if (x < to) this._line(x, yl, to, yl, b.line);
+          };
           // obě svislice intervalu mají stejnou délku podle té kratší
           // krátké svislice: ve vnější vrstvě končí u hrany svého patra, jinak se protáhnou až k překážce nebo ke slideru
           const len = Math.min(ctx.short && n > 0 ? N : Infinity, room(b.x1), room(b.x2));
-          this._line(b.x1, yl, b.x1, yl + toBar * len, b.line);
-          this._line(b.x2, yl, b.x2, yl + toBar * len, b.line);
+          for (const x of [b.x1, b.x2]) {
+            const over = behind.find((p) => p.l < x && x < p.r);
+            const from = over ? edge + dir * (over.up - over.h / 2 - 2) : yl;
+            if (toBar * (yl + toBar * len - from) > 0) this._line(x, from, x, yl + toBar * len, b.line);
+          }
           const left = b.c - b.w / 2;
           if (b.mode === 'a') {
             put(left, yl);
-            if (left > b.x1) this._line(b.x1, yl, left, yl, b.line);
-            if (left + b.w < b.x2) this._line(left + b.w, yl, b.x2, yl, b.line);
+            level(b.x1, left);
+            level(left + b.w, b.x2);
           } else {
             // úzký interval: popisek nad čárou (čára zůstane vidět), na střed nebo posunutý jen tolik, kolik je nutné
             put(left, yl + dir * ((b.mode === 'far' ? b.off : LIFT) + b.h / 2));
-            this._line(b.x1, yl, b.x2, yl, b.line);
+            level(b.x1, b.x2);
           }
         }
         // vodorovné čáry intervalů tohoto patra: svislice z vnějších pater se u nich zastaví, kromě společných krajů
@@ -2277,6 +2405,8 @@ const makeSchema = (raw, t) => {
   const colors = colorSelector(config, t);
   const TRI = choice({ inherit: t.inherit, yes: t.yes, no: t.no }); // „inherit“ převezme přepínač celé karty
   const positions = choice(t.positions);
+  const layers = { select: { mode: 'dropdown', options: [{ value: 'auto', label: t.positions.auto },
+    ...Array.from({ length: LAYERS }, (_, i) => ({ value: `${i + 1}`, label: `${i + 1}` }))] } };
   const endpoint = (other) => ({ [POINT_SELECTOR]: { options: options(t.points), context: { other } } });
   // pole v seznamech ha-form nepopisuje přes computeLabel, popisek proto dostanou přímo
   const fields = (names, defs) => Object.fromEntries(Object.entries(defs)
@@ -2376,6 +2506,7 @@ const makeSchema = (raw, t) => {
             to: [endpoint('from'), { required: true }],
             label: [TEXT],
             position: [positions, { default: 'auto' }],
+            layer: [layers, { default: 'auto', description: t.helpers.layer }],
             line_color: [colors, { default: 'expected' }],
             block_font_size: [TEXT],
             entities: [items],
@@ -2454,6 +2585,7 @@ const POINT_DEFAULTS = {
   position: 'auto', show_value: true, show_handle: true, current_limit: 'none', label_position: 'above',
   show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit',
 };
+const INTERVAL_DEFAULTS = { position: 'auto', layer: 'auto', line_color: 'expected' };
 const CARD_DEFAULTS = { show_name: false, show_icon: true, state_color: true, line_color: 'expected', keep_height: false };
 const ENTRY_DEFAULTS = { show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit' };
 const cleanEntry = (e) => compact(e, ENTRY_DEFAULTS);
@@ -2546,7 +2678,7 @@ class IntervalSliderCardEditor extends HTMLElement {
         });
         if (config.intervals) {
           config.intervals = sortIntervals(config.intervals).map((i) => compact(
-            { ...i, entities: (i.entities || []).map(cleanEntry) }, { position: 'auto', line_color: 'expected' },
+            { ...i, layer: layerOf(i.layer) || i.layer, entities: (i.entities || []).map(cleanEntry) }, INTERVAL_DEFAULTS,
           ));
         }
         // formulář se překreslí hned, nečeká, až HA vrátí uloženou konfiguraci
@@ -2569,7 +2701,7 @@ class IntervalSliderCardEditor extends HTMLElement {
       if (data[k].entities) data[k].entities = entries(data[k].entities);
     });
     if (data.intervals) {
-      data.intervals = sortIntervals(data.intervals).map((i) => ({ position: 'auto', line_color: 'expected', ...i, entities: entries(i.entities) }));
+      data.intervals = sortIntervals(data.intervals).map((i) => ({ ...INTERVAL_DEFAULTS, ...i, layer: String(i.layer ?? 'auto'), entities: entries(i.entities) }));
     }
     // schéma se předá, jen když se změnilo (jazyk, vzorky barev, skryté volby), jinak se formulář nepřekresluje celý
     const schema = makeSchema(this._config, this._t);

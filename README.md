@@ -112,8 +112,21 @@ All entity options below, plus:
 | `label` | | Caption |
 | `entities` | | Values shown for the interval |
 | `position` | `auto` | `above`, `below` or `auto` |
+| `layer` | `auto` | Label layer `1` to `5` counted from the slider, or `auto`. See [Fixed layers](#fixed-layers) |
 | `line_color` | card `line_color` | Color of the interval line |
 | `block_font_size` | | Font size of the whole block |
+
+### Fixed layers
+
+An interval with a `layer` always stays in it:
+
+- Intervals without a `layer` move to another layer. Points are always in layer 1, where they move to the other side of
+  the slider (with `position: auto`) or sideways.
+- If the text still does not fit, for example next to another interval in the same layer, it is shortened. If there is no
+  room even for the shortened text, or the lines of two intervals in the same layer overlap, the interval is hidden. Of two
+  overlapping intervals the wider one is hidden, unless it can move to the other side of the slider.
+- Empty layers closer to the slider keep their place, each as high as a single-line label.
+- With a fixed card `height`, intervals are hidden from the widest one, with or without a `layer`.
 
 ## Entity options
 

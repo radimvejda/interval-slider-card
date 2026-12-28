@@ -6,6 +6,14 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.5.0
+
+### Added
+
+- Interval option `layer` (`1` to `5`, in the visual editor `Layer`): the interval always stays in this layer. Points and
+  intervals without a layer make room for it. When that is not enough, its text is shortened or the interval is hidden.
+  Empty layers closer to the slider keep their place. Without the option the card picks the layer as before.
+
 ## 1.4.10
 
 ### Changed
