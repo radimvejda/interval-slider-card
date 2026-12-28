@@ -78,8 +78,9 @@ The two handles never cross: `start` stops at `target` and `target` stops at `st
 | `height` | | Fixed card height in px; labels are shortened or hidden to fit |
 | `tap_action`, `hold_action`, `double_tap_action` | | Actions of the empty card area |
 
-Colors are a Home Assistant color name, `#hex`, `rgb(...)`, `[r, g, b]`, or one of the slider colors
-`fulfilled`, `expected`, `out-of-range`.
+Colors are a Home Assistant color name, `#hex`, `rgb(...)`, `[r, g, b]`, one of the slider colors
+`fulfilled`, `expected`, `out-of-range`, or `card-background`, which follows the background of the card. The last four
+do not apply to `current_color` and `target_color`.
 
 ## Point options
 
@@ -147,11 +148,11 @@ graph:                    # optional
 | Option | Default | Description |
 |---|---|---|
 | `chart_type` | `bar` | `bar` or `line` |
-| `color_from` | `expected` | Color at the slider |
-| `color_to` | `fulfilled` | Color at the end of the bars, and color of the line |
+| `color_from` | `card-background` | Color at the slider |
+| `color_to` | `expected` | Color at the end of the bars, and color of the line |
 | `opacity` | 100 | Opacity in % |
-| `overlap` | `tips` | How labels may cover the graph. `none`: not at all, they are moved beyond it. `tips`: they may cover the bars, but the end of every single bar stays visible. `full`: the graph is drawn in the background and does not move them |
-| `label_opacity` | 100 | Opacity of the background of all labels in % |
+| `overlap` | `tips` | How labels may cover the graph. `none`: not at all, labels and their lines are shifted by the height of the graph. `tips`: they may cover the bars, but no label or line reaches the end of any bar. `full`: the graph is drawn in the background and does not move them |
+| `label_opacity` | 50 | Opacity of the background of all labels in %, used when a value is marked as intensity |
 | `max_height` | free space | Height of the highest bar in px |
 | `max_layers` | free space | The same in single-line label layers. With both set, the lower one applies |
 | `bar_gap` | 2 | Gap between bars in px |

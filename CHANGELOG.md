@@ -6,6 +6,25 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.2
+
+### Added
+
+- Color `card-background`, in the editor `Card background`: follows the background of the card, also when the theme
+  changes. It is available wherever the slider colors are.
+
+### Changed
+
+- `overlap: none` only shifts the labels by the height of the graph. The vertical lines keep their length and no longer
+  run down to the slider along the graph.
+- `overlap: tips` keeps the ends of the bars clear of vertical and horizontal lines too, not only of labels.
+- New defaults of the graph: `color_from` is `card-background`, `color_to` is `expected` and `label_opacity` is 50.
+  Without a graph the label background stays opaque.
+
+### Update your configuration
+
+- To keep the look of 1.4.1, set `color_from: expected`, `color_to: fulfilled` and `label_opacity: 100` in `graph`.
+
 ## 1.4.1
 
 ### Added
