@@ -6,6 +6,23 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.6.0
+
+### Added
+
+- Option `icon_color` for the card, points and listed entities. It is used instead of the color by state. As in Home
+  Assistant, inactive entities keep the theme color.
+
+### Changed
+
+- Visual editor, window of a listed entity: options that have no effect with the other settings are hidden, and the color
+  and the font size of the value are next to the value.
+- Visual editor: the color of the value is named `Value text color`.
+
+### Fixed
+
+- Visual editor: `show_icon`, `show_name` and `state_color` set to `true` or `false` in YAML are shown as selected.
+
 ## 1.5.0
 
 ### Added

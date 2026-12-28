@@ -76,6 +76,7 @@ Dragging either handle puts them back in order.
 | `short_stems` | false | Outer stems end at the edge of their layer |
 | `show_icon` | true | Show icons |
 | `show_name` | false | Show entity names |
+| `icon_color` | | Color of icons, used instead of the color by state. As in Home Assistant, it colors active entities only |
 | `state_color` | true | Color icons by entity state |
 | `theme` | | Theme for this card only |
 | `keep_height` | false | The card only grows, so neighbouring cards do not jump |
@@ -140,7 +141,7 @@ An entity is an entity ID, a [template](#templates), or an object.
 | `name` | Custom name |
 | `unit` | Custom unit |
 | `icon` | Custom icon, `false` hides it |
-| `show_icon`, `show_name`, `state_color` | Override the card setting |
+| `show_icon`, `show_name`, `icon_color`, `state_color` | Override the card setting. `icon_color` has priority over `state_color` |
 | `font_size`, `font_weight`, `color` | Value style |
 | `name_font_size`, `name_color` | Name style |
 | `tap_action`, `hold_action`, `double_tap_action` | Standard Home Assistant actions (tap defaults to more info) |
@@ -201,7 +202,7 @@ graph:
 ## Templates
 
 Home Assistant templates work in these options, wherever they appear: `value`, `name`, `label`, `icon`, and all colors
-(`color`, `name_color`, `line_color`, `current_color`, `target_color`, and `color_from`, `color_to` of the graph). In other options a template is not evaluated.
+(`color`, `name_color`, `line_color`, `icon_color`, `current_color`, `target_color`, and `color_from`, `color_to` of the graph). In other options a template is not evaluated.
 
 ```yaml
 start:
