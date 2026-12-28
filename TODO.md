@@ -17,3 +17,5 @@ Planned changes, not implemented yet. A finished item is removed from here and r
      template result arrives.
    - Both with a short time limit, so that a slow template does not block the card. Rendering as a whole must not wait,
      as dragging would stutter.
+4. **Past values in the progress graph.** Hover or click on a bar, or on a point of the line, shows the values that
+   applied at that moment: the slider position, the intensity and the time.

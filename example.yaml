@@ -16,6 +16,16 @@ title: Car charging
 # layer_gap: 8                 # min. gap between layers (px), also between shortened stems and labels
 # short_stems: true            # stems of an outer layer end at the edge of their layer
 
+# graph:                       # look of the progress graph, shown when a value has intensity: true
+#   chart_type: bar            # bar (default) | line
+#   color_from: amber          # color at the slider, default: card background
+#   color_to: red              # color at the end of the bars, default: slider fill
+#   opacity: 80                # in %
+#   labels: overlap            # overlap (default) | push = labels beyond the graph | ends = right beyond the bars
+#   max_height: 60             # px; or max_layers: 2; empty = free space
+#   bar_gap: 2                 # px
+#   hours_to_show: 24          # how far back the start of the progress is searched for
+
 # Points: min and max are optional. When missing, the range begins at start and ends at target.
 # The start handle needs min and the target handle needs max.
 # The min-start part is grey, the filled part runs from start to target. Position is automatic by default.
@@ -56,6 +66,7 @@ intervals:
     entities:
       - { entity: sensor.ev_session_energy, name: Charged }
       - { entity: sensor.ev_session_cost, name: Cost, show_icon: false }
+      - { entity: sensor.ev_charging_power, name: Power, intensity: true }  # drawn as the progress graph
   - from: current
     to: target
     entities:

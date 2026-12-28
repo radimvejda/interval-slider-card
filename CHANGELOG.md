@@ -6,6 +6,19 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.0
+
+### Added
+
+- Progress graph between `start` and `current`: bars or a line showing how high a chosen value was while the slider
+  passed each place, for example the charging power at each battery level. The value is marked with `intensity: true`
+  on a point or on any listed entity. Positive values are drawn above the slider, negative values below it.
+- Option `graph` with the type, two gradient colors, opacity, gap between bars, maximum height in px or in label layers,
+  the length of the history, and the way points and intervals make room for the graph.
+- The colors of the graph accept templates.
+- Visual editor: a `Progress graph` section, and `Intensity for the progress graph` for points and entities.
+- The card reports a graph without an entity, without recorded history, or with more than one marked value.
+
 ### Repository
 
 - Planned changes are listed in `TODO.md`.

@@ -59,6 +59,7 @@ The two handles never cross: `start` stops at `target` and `target` stops at `st
 | `title` | | Card title |
 | `min`, `start`, `current`, `target`, `max` | | Points |
 | `intervals` | | List of intervals |
+| `graph` | | [Progress graph](#progress-graph) settings |
 | `unit` | from the entities | Unit of the point values |
 | `step` | from the entity | Step of the handles |
 | `bar_height` | theme | Thickness in px: 2–8 thin slider, 20–80 wide slider |
@@ -121,14 +122,53 @@ An entity is an entity ID, a [template](#templates), or an object.
 | `unit` | Custom unit |
 | `icon` | Custom icon, `false` hides it |
 | `show_icon`, `show_name`, `state_color` | Override the card setting |
+| `intensity` | `true` draws the history of this value as the [progress graph](#progress-graph) |
 | `font_size`, `font_weight`, `color` | Value style |
 | `name_font_size`, `name_color` | Name style |
 | `tap_action`, `hold_action`, `double_tap_action` | Standard Home Assistant actions (tap defaults to more info) |
 
+## Progress graph
+
+Mark one value with `intensity: true`, on a point or on any entity listed under a point or an interval, and the card
+draws a graph between `start` and `current`: how high that value was while the slider passed each place. For a charging
+session it is the charging power at each battery level.
+
+```yaml
+current:
+  entity: sensor.ev_soc
+  entities:
+    - entity: sensor.ev_power
+      intensity: true
+graph:                    # optional
+  chart_type: line
+  color_to: green
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `chart_type` | `bar` | `bar` or `line` |
+| `color_from` | card background | Color at the slider |
+| `color_to` | fill color | Color at the end of the bars, and color of the line |
+| `opacity` | 100 | Opacity in % |
+| `labels` | `overlap` | `overlap`: points and intervals may cover the graph, except for the outermost layer above it. `push`: all of them are moved beyond the graph. `ends`: each layer or point is moved only beyond the bars below it |
+| `max_height` | free space | Height of the highest bar in px |
+| `max_layers` | free space | The same in single-line label layers. With both set, the lower one applies |
+| `bar_gap` | 2 | Gap between bars in px |
+| `hours_to_show` | 24 | How far back the history is read |
+
+- Positive values are drawn above the slider and negative values below it, in the same scale. Each side has its own zero
+  at the edge of the slider. The highest bar always has the full height.
+- `current` and the marked value need an entity stored by the recorder. The history of a template is not available.
+- The progress begins when `current` was last at `start` (at `min` without a start). If that is not found within
+  `hours_to_show`, the whole period is used.
+- When `current` passed a place more than once, the bar is the average. Positive and negative values are averaged
+  separately, and time with a zero value is left out.
+- With a fixed or minimum card height, a graph without a height limit fills the remaining space.
+
 ## Templates
 
 Home Assistant templates work in these options, wherever they appear: `value`, `name`, `label`, `icon`, and all colors
-(`color`, `name_color`, `line_color`, `current_color`, `target_color`). In other options a template is not evaluated.
+(`color`, `name_color`, `line_color`, `current_color`, `target_color`, and `color_from`, `color_to` of the graph). In other options a template is not evaluated.
 
 ```yaml
 start:
