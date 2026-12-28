@@ -6,7 +6,8 @@ can show any number of entity values with their own actions.
 
 Typical use: an EV charging session, but the card is not tied to any integration.
 
-The visual editor and the card warnings are currently in **Czech** only.
+The visual editor and the card messages are in **English** and **Czech**. The card follows the language set in
+Home Assistant and uses English for any other language.
 
 ## Installation
 
@@ -29,6 +30,7 @@ Use only one of the two methods, never both.
 type: custom:interval-slider-card
 current: sensor.ev_soc
 target: input_number.ev_charge_limit
+max: 100
 intervals:
   - from: current
     to: target
@@ -40,11 +42,14 @@ A full example is in [`example.yaml`](example.yaml).
 
 ## Points
 
-`min`, `start`, `current`, `target` and `max` accept a number, an entity ID, or an object.
-`max` defaults to 100. When `min` is missing, `start` is used as the beginning of the range.
+`min`, `start`, `current`, `target` and `max` accept a number, an entity ID, a [template](#templates), or an object.
+`min` and `max` are optional. When `min` is missing, the range begins at `start` (or 0 without a start).
+When `max` is missing, the range ends at `target` (or 100 without a target).
 
 `start` and `target` get a draggable handle when their entity is a `number`, `input_number`,
 `climate`, `fan` or `cover`. The card writes only to these two entities.
+The `start` handle needs `min` and the `target` handle needs `max`. Without it the handle is turned off and the card
+shows a message; `show_handle: false` hides both.
 The two handles never cross: `start` stops at `target` and `target` stops at `start`.
 
 ## Card options
@@ -81,7 +86,7 @@ All entity options below, plus:
 
 | Option | Default | Description |
 |---|---|---|
-| `value` | | Fixed number instead of an entity |
+| `value` | | Number or template instead of an entity. With an entity, a template only changes the displayed text |
 | `label` | | Caption of the block |
 | `label_position` | `above` | `above` or `inline` |
 | `show_value` | true | Show the main value |
@@ -89,7 +94,7 @@ All entity options below, plus:
 | `position` | `auto` | `above`, `below` or `auto` |
 | `line_color` | card `line_color` | Color of the leader line |
 | `block_font_size` | | Font size of the whole block |
-| `show_handle` | true | `start` and `target` only |
+| `show_handle` | true | `start` (needs `min`) and `target` (needs `max`) only |
 | `current_limit` | `none` | `start` and `target` only: `min` or `max` keeps the handle on one side of the current value |
 
 ## Interval options
@@ -105,11 +110,12 @@ All entity options below, plus:
 
 ## Entity options
 
-An entity is an entity ID or an object.
+An entity is an entity ID, a [template](#templates), or an object.
 
 | Option | Description |
 |---|---|
-| `entity` | Entity ID |
+| `entity` | Entity ID, optional with `value` |
+| `value` | Text or template shown instead of the entity value |
 | `attribute` | Show an attribute instead of the state |
 | `name` | Custom name |
 | `unit` | Custom unit |
@@ -119,10 +125,40 @@ An entity is an entity ID or an object.
 | `name_font_size`, `name_color` | Name style |
 | `tap_action`, `hold_action`, `double_tap_action` | Standard Home Assistant actions (tap defaults to more info) |
 
+## Templates
+
+Home Assistant templates work in these options, wherever they appear: `value`, `name`, `label`, `icon`, and all colors
+(`color`, `name_color`, `line_color`, `current_color`, `target_color`). In other options a template is not evaluated.
+
+```yaml
+start:
+  entity: input_number.ev_start_soc
+  entities:
+    - entity: sensor.ev_session_start      # keeps the icon and more info
+      value: "{{ as_timestamp(states('sensor.ev_session_start'), none) | timestamp_custom('%H:%M', true, '–') }}"
+current:
+  value: "{{ states('sensor.ev_energy') | float(0) / 60 * 100 }}"
+  color: "{{ 'red' if is_state('binary_sensor.ev_fault', 'on') else 'green' }}"
+```
+
+- A point without an entity takes its position from the template, which must return a number. It has no handle,
+  because a template cannot be written to.
+- A point with an entity keeps the position and the handle of the entity, and the template only changes the displayed
+  text. While the handle is being moved, the card shows the new value instead.
+- An empty `icon` result shows the default icon of the entity, `{{ false }}` hides the icon. An empty color result uses
+  the default color.
+- Home Assistant turns a result such as `0.80` into the number `0.8`. To keep the zeros, put the unit in the template:
+  `{{ '%.2f' | format(x) }} kWh`.
+- The variable `user` holds the name of the logged-in user.
+
 ## Unknown options
 
 A key with a single-letter typo is corrected and reported on the card. Any other unknown key is kept
 in the configuration, ignored, and reported.
+
+## Changes
+
+See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 
