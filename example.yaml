@@ -16,19 +16,23 @@ title: Car charging
 # layer_gap: 8                 # min. gap between layers (px), also between shortened stems and labels
 # short_stems: true            # stems of an outer layer end at the edge of their layer
 
-# graph:                       # look of the progress graph, shown when a value has graph_role: intensity
-#   chart_type: bar            # bar (default) | line
-#   axis: time                 # value (default) = slider value | time
-#   time_range: session        # time axis: session (default) = from the start to the expected end | hours = last hours
-#   width: position            # time axis: position (default) = from start to target | full = whole slider
-#   color_from: amber          # color at the slider, default: card-background
-#   color_to: red              # color at the end of the bars, default: expected (part up to the target)
-#   opacity: 80                # in %
-#   overlap: tips              # tips (default) = end of every bar stays visible | none = labels beyond the graph | full
-#   label_opacity: 80          # opacity of the label background in %, default: 50
-#   max_height: 60             # px; or max_layers: 2; empty = free space
-#   bar_gap: 2                 # px
-#   hours_to_show: 24          # length of the hours range, or how far back the start of the progress is searched for
+# Progress graph: history of an entity along the slider
+graph:
+  intensity: sensor.ev_charging_power
+  end_time: sensor.ev_charge_end   # expected end; empty = estimated
+  # start_time: sensor.ev_session_start  # empty = found in the history
+  # chart_type: bar            # bar (default) | line
+  # axis: time                 # time (default) | value = slider value
+  # time_range: session        # session (default) = from the start to the expected end | hours = last hours
+  # hours_to_show: 24          # length of the hours range
+  # width: position            # position (default) = from start to target | full = whole slider
+  # overlap: tips              # tips (default) = end of every bar stays visible | none = labels beyond the graph | full
+  # label_transparency: 50     # transparency of the label background in %
+  # color_from: amber          # color at the slider, default: card-background
+  # color_to: red              # color at the end of the bars, default: fulfilled (slider fill)
+  # transparency: 0            # transparency of the graph in %
+  # bar_gap: 2                 # px
+  # max_height: 60             # px; or max_layers: 2 = height of two label layers; empty = free space
 
 # Points: min and max are optional. When missing, the range begins at start and ends at target.
 # The start handle needs min and the target handle needs max.
@@ -59,7 +63,6 @@ target:
     - entity: sensor.ev_target_range
       icon: mdi:map-marker-distance
     - entity: sensor.ev_charge_end
-      graph_role: end          # expected end for the time axis of the graph; start marks the start time
       # templates work in value, name, label, icon and colors
       value: "{{ as_timestamp(states('sensor.ev_charge_end'), none) | timestamp_custom('%H:%M', true, '–') }}"
 max:
@@ -71,7 +74,7 @@ intervals:
     entities:
       - { entity: sensor.ev_session_energy, name: Charged }
       - { entity: sensor.ev_session_cost, name: Cost, show_icon: false }
-      - { entity: sensor.ev_charging_power, name: Power, graph_role: intensity }  # drawn as the progress graph
+      - { entity: sensor.ev_charging_power, name: Power }
   - from: current
     to: target
     entities:

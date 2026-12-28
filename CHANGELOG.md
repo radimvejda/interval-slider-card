@@ -6,6 +6,26 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.4
+
+### Changed
+
+- The entities of the progress graph are set in its own section: `intensity`, `start_time` and `end_time` in `graph`
+  replace `graph_role` on points and listed entities. The entities do not have to be shown on the card.
+- `transparency` replaces `opacity`, and `label_transparency` replaces `label_opacity`: 0 % is fully visible.
+- New defaults of the graph: `axis` is `time` and `color_to` is `fulfilled`.
+- `max_layers` uses the real height of the label layers on the card instead of a standard single-line height.
+- `hours_to_show` applies only to the `hours` time range. The start of the progress is searched for in the last 24 hours.
+- Visual editor: options that have no effect with the other settings are disabled, in the graph, points, card appearance
+  and card height.
+
+### Update your configuration
+
+- Move the entity with `graph_role: intensity` to `intensity` in `graph`, `graph_role: start` to `start_time` and
+  `graph_role: end` to `end_time`, and remove `graph_role`.
+- Replace `opacity` with `transparency` and `label_opacity` with `label_transparency`, and subtract the value from 100.
+- To keep the slider value on the horizontal axis, set `axis: value`.
+
 ## 1.4.3
 
 ### Added

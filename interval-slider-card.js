@@ -6,9 +6,17 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.4.3';
+const VERSION = '1.4.4';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
+// entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
+const CONTROLS = {
+  number: ['number.set_value', 'value'],
+  input_number: ['input_number.set_value', 'value'],
+  climate: ['climate.set_temperature', 'temperature', 'temperature'],
+  fan: ['fan.set_percentage', 'percentage', 'percentage'],
+  cover: ['cover.set_cover_position', 'position', 'current_position'],
+};
 const INSET = 12;
 
 const STYLES = `
@@ -85,9 +93,7 @@ const STRINGS = {
     handle_off: (point, bound) => `The ${point} handle is off because ${bound} is not set. Set ${bound}, or turn off "Show handle" for ${point}.`,
     handle_needs: (bound) => `Requires ${bound}.`,
     graph_current: 'The progress graph needs an entity in the current value.',
-    graph_entity: 'The progress graph needs an entity in the value marked as intensity.',
-    graph_many: (role) => `More than one value is used in the progress graph as "${role}". The graph uses the first one.`,
-    graph_no_time: (role, state) => `The value used in the progress graph as "${role}" is not a time or a duration (${state}).`,
+    graph_no_time: (option, state) => `Progress graph, ${option}: the value is not a time or a duration (${state}).`,
     graph_no_history: (id) => `The progress graph has no history of ${id}. Check that the recorder stores it.`,
     graph_failed: (error) => `The history for the progress graph could not be loaded: ${error}`,
     start_value: 'Start value',
@@ -112,7 +118,6 @@ const STRINGS = {
     limits: { none: 'No limit', min: 'Not below the current value', max: 'Not above the current value' },
     label_positions: { above: 'Above the value', inline: 'Next to the value' },
     chart_types: { bar: 'Bars', line: 'Line' },
-    graph_roles: { none: 'Not used', intensity: 'Intensity (bar height)', start: 'Start time', end: 'Expected end' },
     axes: { value: 'Slider value', time: 'Time' },
     time_ranges: { session: 'From the start to the expected end', hours: 'Last hours' },
     widths: { position: 'From start to target', full: 'Whole slider' },
@@ -134,9 +139,9 @@ const STRINGS = {
       short_stems: 'Short vertical lines (within their own layer)', layer_gap: 'Min. gap between layers (px)',
       state_color: 'Color icons by state', theme: 'Theme', keep_height: 'Keep the largest height reached',
       min_height: 'Minimum card height', height: 'Fixed card height',
-      graph_role: 'Use in the progress graph', axis: 'Horizontal axis', time_range: 'Time range', width: 'Graph width', chart_type: 'Graph type', color_from: 'Color at the slider', color_to: 'Color at the top',
-      opacity: 'Opacity', overlap: 'Labels over the graph', label_opacity: 'Label background opacity', max_height: 'Maximum height', max_layers: 'Maximum height in label layers',
-      bar_gap: 'Gap between bars', hours_to_show: 'Hours to show',
+      intensity: 'Intensity (bar height)', start_time: 'Start time', end_time: 'Expected end', axis: 'Horizontal axis', time_range: 'Time range', width: 'Graph width', chart_type: 'Graph type', color_from: 'Color at the slider', color_to: 'Color at the top',
+      transparency: 'Graph transparency', overlap: 'Labels over the graph', label_transparency: 'Label background transparency', max_height: 'Maximum height', max_layers: 'Maximum height in label layers',
+      bar_gap: 'Gap between bars', hours_to_show: 'Number of hours',
     },
     // popisky, které se v seznamech entit a intervalů liší od společných
     entry_labels: { color: 'Value color', state_color: 'Color icon by state' },
@@ -151,12 +156,13 @@ const STRINGS = {
       current_color: 'Empty: default slider color.',
       target_color: 'Empty: same as the fill.',
       keep_height: 'The card only grows, so neighboring cards do not jump.',
-      chart_type: 'The graph appears when one of the values is used in it as intensity.',
-      time_range: 'The start is found in the history and the end is estimated from the values so far, unless a value is used in the graph as the start time or the expected end.',
+      intensity: 'The graph shows the history of this entity, for example the power. Empty: no graph.',
+      start_time: 'Empty: found in the history of the last 24 hours.',
+      end_time: 'Empty: estimated from the progress so far.',
       width: 'From start to target: when the progress takes longer than expected, the graph continues past the target.',
       max_height: 'Empty: uses the free space.',
-      max_layers: 'With both limits set, the lower one applies.',
-      hours_to_show: 'Length of the "Last hours" range. Otherwise how far back the start of the progress is searched for.',
+      max_layers: 'The real height of this many label layers on the side of the graph. With both limits set, the lower one applies.',
+      transparency: '0 %: fully visible.',
     },
   },
   cs: {
@@ -169,9 +175,7 @@ const STRINGS = {
     handle_off: (point, bound) => `Úchyt bodu ${point} je vypnutý, protože není nastaveno ${bound}. Nastavte ${bound}, nebo u bodu ${point} vypněte „Zobrazit úchyt“.`,
     handle_needs: (bound) => `Vyžaduje nastavené ${bound}.`,
     graph_current: 'Graf průběhu potřebuje u aktuální hodnoty entitu.',
-    graph_entity: 'Graf průběhu potřebuje u hodnoty označené jako intenzita entitu.',
-    graph_many: (role) => `V grafu průběhu je jako „${role}“ použito více hodnot. Graf použije první z nich.`,
-    graph_no_time: (role, state) => `Hodnota použitá v grafu průběhu jako „${role}“ není čas ani doba (${state}).`,
+    graph_no_time: (option, state) => `Graf průběhu, ${option}: hodnota není čas ani doba (${state}).`,
     graph_no_history: (id) => `Graf průběhu nemá historii entity ${id}. Zkontrolujte, zda ji ukládá recorder.`,
     graph_failed: (error) => `Historii pro graf průběhu se nepodařilo načíst: ${error}`,
     start_value: 'Počáteční hodnota',
@@ -196,7 +200,6 @@ const STRINGS = {
     limits: { none: 'Bez omezení', min: 'Nesmí pod aktuální hodnotu', max: 'Nesmí nad aktuální hodnotu' },
     label_positions: { above: 'Nad hodnotou', inline: 'Vedle hodnoty' },
     chart_types: { bar: 'Sloupce', line: 'Spojnice' },
-    graph_roles: { none: 'Nepoužít', intensity: 'Intenzita (výška sloupce)', start: 'Čas začátku', end: 'Očekávaný konec' },
     axes: { value: 'Hodnota slideru', time: 'Čas' },
     time_ranges: { session: 'Od začátku do očekávaného konce', hours: 'Poslední hodiny' },
     widths: { position: 'Od startu k cíli', full: 'Celý slider' },
@@ -217,9 +220,9 @@ const STRINGS = {
       short_stems: 'Krátké svislice (jen v rámci své vrstvy)', layer_gap: 'Min. mezera mezi vrstvami (px)',
       state_color: 'Barva ikon podle stavu', theme: 'Motiv', keep_height: 'Podržet nejvyšší dosaženou výšku',
       min_height: 'Minimální výška karty', height: 'Pevná výška karty',
-      graph_role: 'Použití v grafu průběhu', axis: 'Vodorovná osa', time_range: 'Časový rozsah', width: 'Šířka grafu', chart_type: 'Typ grafu', color_from: 'Barva u slideru', color_to: 'Barva na konci',
-      opacity: 'Krytí', overlap: 'Popisky přes graf', label_opacity: 'Krytí pozadí popisků', max_height: 'Maximální výška', max_layers: 'Maximální výška ve vrstvách popisků',
-      bar_gap: 'Mezera mezi sloupci', hours_to_show: 'Počet hodin historie',
+      intensity: 'Intenzita (výška sloupce)', start_time: 'Čas začátku', end_time: 'Očekávaný konec', axis: 'Vodorovná osa', time_range: 'Časový rozsah', width: 'Šířka grafu', chart_type: 'Typ grafu', color_from: 'Barva u slideru', color_to: 'Barva na konci',
+      transparency: 'Průhlednost grafu', overlap: 'Popisky přes graf', label_transparency: 'Průhlednost pozadí popisků', max_height: 'Maximální výška', max_layers: 'Maximální výška ve vrstvách popisků',
+      bar_gap: 'Mezera mezi sloupci', hours_to_show: 'Počet hodin',
     },
     entry_labels: { color: 'Barva hodnoty', state_color: 'Barva ikony podle stavu' },
     interval_labels: { from: 'Od', to: 'Do', label: 'Nadpis', entities: 'Entity' },
@@ -233,12 +236,13 @@ const STRINGS = {
       current_color: 'Prázdné: výchozí barva slideru.',
       target_color: 'Prázdné: stejná jako vyplnění.',
       keep_height: 'Karta se jen zvětšuje, ať okolní karty neposkakují.',
-      chart_type: 'Graf se zobrazí, když je v něm některá hodnota použitá jako intenzita.',
-      time_range: 'Začátek se najde v historii a konec se odhadne z dosavadního průběhu, pokud v grafu není některá hodnota použitá jako čas začátku nebo očekávaný konec.',
+      intensity: 'Graf ukazuje historii této entity, například výkon. Prázdné: bez grafu.',
+      start_time: 'Prázdné: najde se v historii za posledních 24 hodin.',
+      end_time: 'Prázdné: odhadne se z dosavadního průběhu.',
       width: 'Od startu k cíli: když průběh trvá déle, než se čekalo, graf pokračuje za cíl.',
       max_height: 'Prázdné: využije volné místo.',
-      max_layers: 'Při vyplnění obou omezení platí to nižší.',
-      hours_to_show: 'Délka rozsahu „Poslední hodiny“. Jinak jak daleko zpět se hledá začátek průběhu.',
+      max_layers: 'Skutečná výška tolika vrstev popisků na straně grafu. Při vyplnění obou omezení platí to nižší.',
+      transparency: '0 %: plně viditelný.',
     },
   },
 };
@@ -272,11 +276,12 @@ const toPoint = (p) => {
 /* ---------- kontrola konfigurace: drobné překlepy se opraví, neznámé volby se jen ohlásí ---------- */
 const ACTIONS = ['tap_action', 'hold_action', 'double_tap_action'];
 const ENTRY_KEYS = ['entity', 'value', 'name', 'attribute', 'unit', 'icon', 'show_icon', 'state_color', 'show_name', 'font_size',
-  'font_weight', 'color', 'name_font_size', 'name_color', 'graph_role', ...ACTIONS];
+  'font_weight', 'color', 'name_font_size', 'name_color', ...ACTIONS];
 const POINT_KEYS = [...ENTRY_KEYS, 'label', 'label_position', 'show_value', 'show_handle', 'current_limit',
   'block_font_size', 'line_color', 'position', 'entities'];
 const INTERVAL_KEYS = ['from', 'to', 'label', 'line_color', 'block_font_size', 'position', 'entities'];
-const GRAPH_KEYS = ['chart_type', 'axis', 'time_range', 'width', 'hours_to_show', 'color_from', 'color_to', 'opacity', 'overlap', 'label_opacity',
+const GRAPH_KEYS = ['intensity', 'chart_type', 'axis', 'time_range', 'hours_to_show', 'start_time', 'end_time', 'width',
+  'color_from', 'color_to', 'transparency', 'overlap', 'label_transparency',
   'max_height', 'max_layers', 'bar_gap'];
 const CARD_KEYS = ['title', ...KEYS, 'intervals', 'graph', 'unit', 'step', 'bar_height', 'current_color', 'target_color', 'line_color',
   'font_size', 'layer_gap', 'short_stems', 'state_color', 'show_icon', 'show_name', 'theme', 'keep_height',
@@ -288,7 +293,7 @@ const HA_KEYS = ['type', 'view_layout', 'layout_options', 'grid_options', 'visib
 const ENUMS = {
   position: ['above', 'below', 'auto'], current_limit: ['none', 'min', 'max'], label_position: ['above', 'inline'],
   chart_type: ['bar', 'line'], overlap: ['none', 'tips', 'full'],
-  graph_role: ['none', 'intensity', 'start', 'end'], axis: ['value', 'time'], time_range: ['session', 'hours'], width: ['position', 'full'],
+  axis: ['value', 'time'], time_range: ['session', 'hours'], width: ['position', 'full'],
 };
 
 // vzdálenost dvou slov včetně prohození sousedních písmen
@@ -445,14 +450,16 @@ const color = (c) => {
 
 /* ---------- graf průběhu: intenzita podle hodnoty slideru nebo podle času, čistý výpočet bez DOM ---------- */
 const GRAPH_DEFAULTS = {
-  chart_type: 'bar', color_from: 'card-background', color_to: 'expected', opacity: 100, overlap: 'tips', label_opacity: 50,
-  bar_gap: 2, hours_to_show: 24, axis: 'value', time_range: 'session', width: 'position',
+  chart_type: 'bar', color_from: 'card-background', color_to: 'fulfilled', transparency: 0, overlap: 'tips', label_transparency: 50,
+  bar_gap: 2, hours_to_show: 24, axis: 'time', time_range: 'session', width: 'position',
 };
 const GRAPH = {
   BAR: 6, // šířka sloupce
   ZERO: 3, // odsazení nuly od vnější hrany slideru
   TIP: 4, // kolik z konce sloupce musí být vidět nad popiskem, který ho překrývá, a mezera mezi koncem a čárou
   AUTO: [40, 56, 72, 88, 104], // výšky bez omezení; s viditelnými špičkami se vybírá, při které popisky zaberou nejméně
+  LAYER: 20, // výška jednořádkové vrstvy popisků, použije se místo vrstev, které na straně grafu chybí
+  SEARCH: 24, // kolik hodin zpět se hledá začátek průběhu
   LOW: 16, // nejmenší výška, na kterou ho stlačí pevná výška karty
 };
 
@@ -619,7 +626,7 @@ const makeCtx = (W, v, config, barBox, NI, graph) => {
   const OVER = 7; // blok přesahuje svislici o přesah textu 3 px + odsazení bloku 4 px
   return {
     W, pct, barBox, OVER,
-    graph, // { graph: sloupce nebo null, sizes: výšky v px, ze kterých se vybírá, overlap }
+    graph, // { graph: sloupce nebo null, overlap, sizes: výšky v px, ze kterých se vybírá, layers: místo toho výška ve vrstvách, cap: nejvýš px }
     X: (x) => INSET + pct(x) * (W - 2 * INSET),
     PAD: 4, // odsazení popisku zarovnaného ke kraji intervalu
     LIFT: 4, // mezera mezi čárou a popiskem vysunutým nad čáru
@@ -980,7 +987,7 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
 
   // rozměry pater: N = vzdálenost vodorovných čar od hrany patra, H = celková výška patra.
   // Popisky jsou vždy vystředěné na čáře (nebo nad ní); vyšší popisek si vyžádá delší svislici.
-  const { graph, sizes, overlap } = ctx.graph;
+  const { graph, overlap, sizes, layers, cap } = ctx.graph;
   const layout = (name, size) => {
     const lanes = lanesBy[name].filter((l) => l && l.length);
     const side = graph?.[name] || 0;
@@ -1033,8 +1040,9 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
         if (b.kind === 'point') return b.up + b.h / 2;
         return b.mode === 'a' ? N + b.h / 2 : N + (b.mode === 'far' ? b.off : LIFT) + b.h; // 'a' na čáře, ostatní nad čárou
       }));
+      const edge = base + H - offset; // vnější hrana patra
       base += H + LG;
-      return { N, H };
+      return { N, H, edge };
     });
     const extent = Math.max(lanes.length ? base - LG + 2 : 8, side && GRAPH.ZERO + side * size + 2);
     // nejvyšší graf, který se na tuto stranu vejde
@@ -1047,7 +1055,14 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
   };
   // vyšší graf je lepší, jen když kvůli němu karta naroste o méně než polovinu rozdílu
   const price = (size) => layout('above', size).extent + layout('below', size).extent - size / 2;
-  const size = sizes.length > 1 ? sizes.map((x) => [price(x), x]).reduce((a, b) => (b[0] < a[0] ? b : a))[1] : sizes[0];
+  // výška po vnější hranu daného patra na straně nejvyššího sloupce, jak patra leží bez grafu
+  const layered = () => {
+    const { dims } = layout(graph.above >= graph.below ? 'above' : 'below', 0);
+    const missing = Math.max(0, layers - dims.length);
+    const edge = (missing ? dims[dims.length - 1]?.edge ?? GAP - LG : dims[layers - 1].edge) + missing * (LG + GRAPH.LAYER);
+    return Math.min(cap, edge - GRAPH.ZERO + (overlap === 'tips' ? GRAPH.TIP : 0));
+  };
+  const size = graph && layers ? layered() : sizes.length > 1 ? sizes.map((x) => [price(x), x]).reduce((a, b) => (b[0] < a[0] ? b : a))[1] : sizes[0];
   const above = layout('above', size);
   const below = layout('below', size);
   const placed = intervals.filter((b) => b.mode);
@@ -1057,9 +1072,9 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
   const raise = placed.filter((b) => b.mode === 'far').reduce((t, b) => t + (b.off - LIFT) ** 2, 0) / 20;
   const swaps = placed.reduce((t, o) => t
     + placed.filter((i) => i.side === o.side && isInside(i, o) && o.lane <= i.lane).length, 0);
-  const layers = [above, below].reduce((t, sd) => t + sd.lanes.reduce(
+  const depth = [above, below].reduce((t, sd) => t + sd.lanes.reduce(
     (u, lane, n) => u + n * lane.filter((b) => b.kind === 'span').length, 0), 0);
-  return { above, below, size, cost: [Math.round(above.extent + below.extent - size / 2 + shift + raise + 6 * swaps + 2 * layers)] };
+  return { above, below, size, cost: [Math.round(above.extent + below.extent - (layers ? 0 : size / 2) + shift + raise + 6 * swaps + 2 * depth)] };
 };
 
 class IntervalSliderCard extends HTMLElement {
@@ -1095,13 +1110,6 @@ class IntervalSliderCard extends HTMLElement {
       if (attribute && t?.entity && !t.attribute) this._src[k] = { ...t, attribute };
     }
     this._overlap = ENUMS.overlap.includes(c.graph.overlap) ? c.graph.overlap : GRAPH_DEFAULTS.overlap;
-    // hodnoty použité v grafu podle role; platí první označená, u bodu jeho hlavní hodnota
-    const used = [
-      ...KEYS.flatMap((k) => [{ role: c[k].graph_role, src: this._src[k] },
-        ...(c[k].entities || []).map((e) => ({ role: e.graph_role, src: source(e) }))]),
-      ...c.intervals.flatMap((i) => i.entities.map((e) => ({ role: e.graph_role, src: source(e) }))),
-    ];
-    this._roles = Object.fromEntries(['intensity', 'start', 'end'].map((role) => [role, used.filter((u) => u.role === role).map((u) => u.src)]));
     this._graphMode = Object.fromEntries(['axis', 'time_range', 'width']
       .map((k) => [k, ENUMS[k].includes(c.graph[k]) ? c.graph[k] : GRAPH_DEFAULTS[k]]));
     this._build();
@@ -1169,50 +1177,46 @@ class IntervalSliderCard extends HTMLElement {
     }
   }
 
-  /** Bez historie aktuální hodnoty nejde kreslit podle hodnoty ani najít začátek průběhu, pokud není označený. */
+  /** Bez historie aktuální hodnoty nejde kreslit podle hodnoty ani najít začátek průběhu, pokud není nastavený. */
   get _needsCurrent() {
     const { axis, time_range: range } = this._graphMode;
-    return axis === 'value' || (range === 'session' && !this._roles.start.length);
+    return axis === 'value' || (range === 'session' && !this._config.graph.start_time);
   }
 
-  /** Entity, jejichž historii graf čte: intenzita a aktuální hodnota (i jako záloha, když označený začátek není znám). */
+  /** Entity, jejichž historii graf čte: intenzita a aktuální hodnota (i jako záloha, když nastavený začátek není znám). */
   _graphSources() {
     const { axis, time_range: range } = this._graphMode;
     const { current } = this._src;
     const extra = this._needsCurrent || ((axis === 'value' || range === 'session') && current?.entity);
-    return [this._roles.intensity[0], ...(extra ? [current] : [])];
+    return [{ entity: this._config.graph.intensity }, ...(extra ? [current] : [])];
   }
 
-  get _graphHours() { return Number(this._config.graph.hours_to_show) || GRAPH_DEFAULTS.hours_to_show; }
+  /** Kolik hodin historie graf čte. */
+  get _graphHours() {
+    const { axis, time_range: range } = this._graphMode;
+    return axis === 'time' && range === 'hours'
+      ? Number(this._config.graph.hours_to_show) || GRAPH_DEFAULTS.hours_to_show : GRAPH.SEARCH;
+  }
 
-  /** Stav hodnoty použité v grafu jako začátek nebo konec; null = není označená nebo ještě není známá. */
-  _roleState(role) {
-    const src = this._roles[role][0];
-    if (!src || src.number !== undefined) return src ? { raw: src.number } : null;
-    const st = this._hass.states[src.entity];
-    const raw = src.template ? this._val(src.template) : src.attribute ? st?.attributes[src.attribute] : st?.state;
-    if (isEmpty(raw) || ['unknown', 'unavailable', 'none', 'None'].includes(raw)) return null;
+  /** Začátek (start_time) nebo konec (end_time) průběhu z entity v sekundách; undefined = není nastavený nebo známý, null = není to čas. */
+  _graphTime(key, near) {
+    const st = this._hass.states[this._config.graph[key]];
+    if (!st || ['unknown', 'unavailable', ''].includes(st.state)) return undefined;
+    const { has_date: dated, timestamp, unit_of_measurement: unit } = st.attributes;
     // u input_datetime s datem je přesný čas v atributu, stav je v časovém pásmu serveru
-    const exact = !src.attribute && st?.attributes.has_date && st.attributes.timestamp;
-    return { raw: exact || raw, unit: src.attribute ? undefined : st?.attributes.unit_of_measurement, changed: Date.parse(st?.last_updated) / 1000 };
-  }
-
-  /** Začátek nebo konec průběhu z označené hodnoty v sekundách, jinak null. */
-  _roleTime(role, near) {
-    const state = this._roleState(role);
-    return state && toTime(state.raw, {
-      unit: state.unit, changed: state.changed || Date.now() / 1000, dir: role === 'start' ? -1 : 1, near,
+    return toTime(dated && timestamp ? timestamp : st.state, {
+      unit, changed: Date.parse(st.last_updated) / 1000 || Date.now() / 1000, dir: key === 'start_time' ? -1 : 1, near,
     });
   }
 
   /** Přihlásí k odběru historii intenzity a podle potřeby i aktuální hodnoty; HA pak posílá i nové změny. */
   _syncHistory() {
-    const wanted = this.isConnected && this._hass && this._roles?.intensity.length;
+    const wanted = this.isConnected && this._hass && this._config?.graph.intensity;
     const sources = wanted ? this._graphSources() : [];
-    // označený začátek může být dřív než nastavený počet hodin
+    // nastavený začátek může být dřív
     const since = () => {
       const now = Date.now() / 1000;
-      return Math.min(now - this._graphHours * 3600, this._roleTime('start', now) ?? now);
+      return Math.min(now - this._graphHours * 3600, this._graphTime('start_time', now) ?? now);
     };
     const key = wanted && sources.every((s) => s?.entity)
       ? JSON.stringify([this._graphHours, ...sources.map((s) => [s.entity, s.attribute])]) : '';
@@ -1315,17 +1319,12 @@ class IntervalSliderCard extends HTMLElement {
   }
 
   _graphAlerts() {
-    const roles = this._roles;
-    if (!roles.intensity.length) return [];
+    if (!this._config.graph.intensity) return [];
     const t = this._t;
     const list = [];
     if (this._needsCurrent && !this._src.current?.entity) list.push(t.graph_current);
-    if (!roles.intensity[0]?.entity) list.push(t.graph_entity);
-    Object.keys(roles).filter((role) => roles[role].length > 1).forEach((role) => list.push(t.graph_many(t.graph_roles[role])));
-    ['start', 'end'].forEach((role) => {
-      const state = this._roleState(role);
-      if (state && this._roleTime(role, 0) === null) list.push(t.graph_no_time(t.graph_roles[role], asText(state.raw)));
-    });
+    ['start_time', 'end_time'].filter((key) => this._graphTime(key, 0) === null)
+      .forEach((key) => list.push(t.graph_no_time(t.labels[key], this._hass.states[this._config.graph[key]].state)));
     if (this._history?.error) {
       list.push(t.graph_failed(this._history.error));
     } else if (this._history) {
@@ -1340,7 +1339,7 @@ class IntervalSliderCard extends HTMLElement {
     this._syncHistory();
     // graf podle času se posouvá, i když se žádná hodnota nemění
     clearInterval(this._ticker);
-    if (this._roles?.intensity.length && this._graphMode.axis === 'time') this._ticker = setInterval(() => this._queueUpdate(), 60000);
+    if (this._config?.graph.intensity && this._graphMode.axis === 'time') this._ticker = setInterval(() => this._queueUpdate(), 60000);
     this._ro = this._ro || new ResizeObserver(() => {
       // jen změna šířky, jinak by změna výšky vyvolávala smyčku
       if (this._stage && this._stage.clientWidth !== this._width) this._layout();
@@ -1428,6 +1427,7 @@ class IntervalSliderCard extends HTMLElement {
 
     const ids = new Set();
     Object.values(this._src).forEach((s) => s?.entity && ids.add(s.entity));
+    ['intensity', 'start_time', 'end_time'].forEach((key) => c.graph[key] && ids.add(c.graph[key]));
 
     const block = (caption, values, fontSize) => {
       const node = el('div', 'block', this._stage);
@@ -1467,7 +1467,7 @@ class IntervalSliderCard extends HTMLElement {
     this._points = KEYS.filter((k) => this._src[k]).map((key) => {
       const {
         entities = [], label, label_position: labelAt, show_value: showValue, position, line_color: lc,
-        block_font_size: bfs, show_handle: _sh, current_limit: _cl, graph_role: _gr, ...primary
+        block_font_size: bfs, show_handle: _sh, current_limit: _cl, ...primary
       } = c[key];
       const main = flag(showValue, undefined, true);
       const inline = main && labelAt === 'inline' && label;
@@ -1497,7 +1497,7 @@ class IntervalSliderCard extends HTMLElement {
       '--rsc-graph-from': color(this._val(c.graph.color_from) || GRAPH_DEFAULTS.color_from),
       '--rsc-graph-to': color(this._val(c.graph.color_to) || GRAPH_DEFAULTS.color_to),
       // bez grafu zůstává pozadí popisků plné
-      '--rsc-label-opacity': `${this._roles.intensity.length ? percent(c.graph.label_opacity, GRAPH_DEFAULTS.label_opacity) : 100}%`,
+      '--rsc-label-opacity': `${c.graph.intensity ? 100 - percent(c.graph.label_transparency, GRAPH_DEFAULTS.label_transparency) : 100}%`,
     }).forEach(([k, v]) => this._card.style.setProperty(k, v));
     for (const b of [...this._points, ...this._intervals]) {
       b.line = color(this._val(b.lineColor));
@@ -1532,14 +1532,7 @@ class IntervalSliderCard extends HTMLElement {
     const src = this._src[key];
     const entity = src?.entity;
     if (!entity) return null;
-    const domain = entity.split('.')[0];
-    const map = {
-      number: ['number.set_value', 'value'],
-      input_number: ['input_number.set_value', 'value'],
-      climate: ['climate.set_temperature', 'temperature', 'temperature'],
-      fan: ['fan.set_percentage', 'percentage', 'percentage'],
-      cover: ['cover.set_cover_position', 'position', 'current_position'],
-    }[domain];
+    const map = CONTROLS[entity.split('.')[0]];
     return map ? { entity, service: map[0], key: map[1], attribute: map[2] } : null;
   }
 
@@ -1697,7 +1690,7 @@ class IntervalSliderCard extends HTMLElement {
     const now = Date.now() / 1000;
     const start = clamp(this._values.start ?? min, min, max);
     const target = clamp(this._values.target ?? max, min, max);
-    const marked = this._roleTime('start', now);
+    const marked = this._graphTime('start_time', now) ?? null;
     const pitch = GRAPH.BAR + gap;
     if (axis === 'value') {
       if (!history.length || current === null) return null;
@@ -1711,7 +1704,7 @@ class IntervalSliderCard extends HTMLElement {
       // po dosažení cíle průběh končí s poslední intenzitou, dál už se graf nezhušťuje
       const last = intensity.findLastIndex((e) => e.v);
       if (current !== null && target > start && current >= target && intensity[last + 1]?.t > from) until = intensity[last + 1].t;
-      end = this._roleTime('end', from);
+      end = this._graphTime('end_time', from) ?? null;
       if (end === null || end <= from) {
         // odhad: zbytek cesty k cíli potrvá v poměru k dosud uplynulému času; při pohybu od cíle odhadnout nejde
         const done = current === null ? -1 : (current - start) / (target - start);
@@ -1725,20 +1718,8 @@ class IntervalSliderCard extends HTMLElement {
     return scale > 0 ? timeColumns(intensity, { from, until, anchor: range === 'session' ? from : 0, x, scale, pitch, gap }) : null;
   }
 
-  /** Nastavená výška grafu v px, nebo null = podle volného místa. */
-  _graphLimit() {
-    const { max_height: px, max_layers: layers } = this._config.graph;
-    const gap = Math.max(0, Number(this._config.layer_gap ?? 8));
-    const limits = [
-      ...(Number(px) > 0 ? [Number(px)] : []),
-      // vrstva = jednořádkový popisek (20 px) a mezera
-      ...(Number(layers) > 0 ? [GAP - GRAPH.ZERO + Number(layers) * (20 + gap) - gap] : []),
-    ];
-    return limits.length ? Math.min(...limits) : null;
-  }
-
-  /** Jedno rozložení při aktuálním stupni zhuštění; drop = kolik nejširších intervalů vynechat, sizes = možné výšky grafu. */
-  _arrangeStage(W, drop, graph, sizes, cache = this._sideCache) {
+  /** Jedno rozložení při aktuálním stupni zhuštění; drop = kolik nejširších intervalů vynechat, limits = možné výšky grafu. */
+  _arrangeStage(W, drop, graph, limits, cache = this._sideCache) {
     // výška popisků intervalů se měří u všech (i skrytých), ať vzdálenosti čar nezávisí na tom, co je právě vidět
     const NI = Math.max(10, ...this._intervals.filter((i) => i.rows.length).map((i) => {
       i.node.style.display = '';
@@ -1748,7 +1729,7 @@ class IntervalSliderCard extends HTMLElement {
       return half;
     }));
     const ctx = makeCtx(W, this._values, this._config, this._bar.offsetHeight || 20, NI,
-      { graph, sizes: graph ? sizes : [0], overlap: this._overlap });
+      { graph, overlap: this._overlap, ...(graph ? limits : { sizes: [0] }) });
     const collected = this._collect(ctx);
     const measured = collected.points;
     const total = collected.intervals.length;
@@ -1777,7 +1758,7 @@ class IntervalSliderCard extends HTMLElement {
       return { hidden, plan, cost: [lost, ...plan.cost] };
     };
     const all = [...measured, ...intervals];
-    const shape = graph && [...sizes, ...[graph.l, graph.r].map(Math.round),
+    const shape = graph && [limits.sizes, limits.layers, limits.cap, ...[graph.l, graph.r].map(Math.round),
       ...graph.cols.flatMap((c) => [c.above, c.below].map((part) => Math.round(part * 50)))];
     const key = [W, shape, ...all.map((b) => [b.pos, b.def, Math.round(b.x1), Math.round(b.x2), Math.round(b.w0 ?? b.w), Math.round(b.h)].join(':'))].join('|');
     const variants = [];
@@ -1808,11 +1789,13 @@ class IntervalSliderCard extends HTMLElement {
     const fixed = Number(c.height) || 0;
     const budget = fixed ? fixed - this._chrome() : Infinity;
     const graph = this._graphData(W);
-    const limit = this._graphLimit();
-    let sizes = limit !== null ? [limit] : this._overlap === 'tips' ? GRAPH.AUTO : GRAPH.AUTO.slice(0, 1);
+    const px = Number(c.graph.max_height) || Infinity;
+    const layers = Math.max(0, Math.round(Number(c.graph.max_layers) || 0));
+    const auto = px === Infinity && !layers;
+    let sizes = !auto ? [px] : this._overlap === 'tips' ? GRAPH.AUTO : GRAPH.AUTO.slice(0, 1);
     // při posouvání úchytu se výška grafu nevybírá znovu, aby karta neposkakovala a posun byl plynulý
     if (this._drag && sizes.includes(this._graphSize)) sizes = [this._graphSize];
-    let cap = Infinity; // nejvyšší graf, který dovolí pevná výška karty
+    let cap = px; // nejvyšší graf, který dovolí nastavení a pevná výška karty
     // začne se o stupeň níž, než vyšlo minule, ať se nepočítá všechno znovu
     let level = fixed && this._width === W ? Math.max(0, this._fitLevel - 1) : 0;
     let drop = 0;
@@ -1821,7 +1804,7 @@ class IntervalSliderCard extends HTMLElement {
     for (;;) {
       for (let i = 1; i <= 5; i++) this._stage.classList.toggle(`fit${i}`, level >= i);
       const allowed = sizes.filter((x) => x <= cap);
-      result = this._arrangeStage(W, drop, graph, allowed.length ? allowed : [cap]);
+      result = this._arrangeStage(W, drop, graph, { sizes: allowed.length ? allowed : [cap], layers, cap });
       if (result.height <= budget + 0.5) break;
       // na pevnou výšku se nejdřív zmenší graf, teprve potom se zkracují popisky
       const now = result.plan.size;
@@ -1833,14 +1816,14 @@ class IntervalSliderCard extends HTMLElement {
     this._fitLevel = level;
     let { size } = result.plan;
     this._graphSize = size;
-    if (graph && limit === null) {
+    if (graph && auto) {
       // bez omezení výšky graf vyplní zbytek pevné nebo minimální výšky karty a při plném překryvu i místo mezi popisky
       const wanted = fixed ? budget : (Number(c.min_height) || 0) - this._chrome();
       const spare = Math.floor((wanted - result.height) / (graph.above + graph.below));
       // vyšší graf může odsunout i popisky, proto se zkouší postupně menší přírůstky a nakonec původní výška
       for (const part of spare > 0 ? [1, 0.75, 0.5, 0.25, 0] : []) {
         const larger = Math.floor(size + part * spare);
-        result = this._arrangeStage(W, drop, graph, [larger], this._spareCache);
+        result = this._arrangeStage(W, drop, graph, { sizes: [larger] }, this._spareCache);
         if (result.height > wanted + 0.5 && part) continue;
         size = larger;
         break;
@@ -1885,7 +1868,7 @@ class IntervalSliderCard extends HTMLElement {
 
   /** Graf průběhu: kladné hodnoty nad sliderem, záporné pod ním, každá strana má vlastní nulu u hrany slideru. */
   _drawGraph({ barBox }, plan, graph, size) {
-    [this._fills, this._curves].forEach((g) => { g.style.opacity = percent(this._config.graph.opacity, GRAPH_DEFAULTS.opacity) / 100; });
+    [this._fills, this._curves].forEach((g) => { g.style.opacity = 1 - percent(this._config.graph.transparency, GRAPH_DEFAULTS.transparency) / 100; });
     const curves = [];
     const line = this._config.graph.chart_type === 'line';
     const n = (x) => Number(x.toFixed(1));
@@ -2214,12 +2197,17 @@ const colorSelector = (config, t) => {
 const ACTION = { ui_action: {} };
 const BOOL = { boolean: {} };
 const TEXT = { text: {} };
+const PERCENT = { number: { mode: 'slider', min: 0, max: 100, step: 5, unit_of_measurement: '%' } };
 const MULTILINE = { text: { multiline: true } };
 
 // rozbalovací blok jako u bodů; flatten = hodnoty zůstávají na stejné úrovni konfigurace
 const group = (name, title, schema) => ({ type: 'expandable', name, title, flatten: true, schema });
 
-const makeSchema = (config, t) => {
+// volba, která při ostatním nastavení nemá žádný účinek, je v editoru neaktivní
+const only = (active, field) => (active ? field : { ...field, disabled: true });
+
+const makeSchema = (raw, t) => {
+  const config = normalize(raw);
   const colors = colorSelector(config, t);
   const TRI = choice({ inherit: t.inherit, yes: t.yes, no: t.no }); // „inherit“ převezme přepínač celé karty
   const positions = choice(t.positions);
@@ -2235,7 +2223,6 @@ const makeSchema = (config, t) => {
         entity: [{ entity: {} }],
         value: [MULTILINE, { description: t.value_help.entry }],
         name: [TEXT],
-        graph_role: [choice(t.graph_roles), { default: 'none' }],
         show_name: [TRI, { default: 'inherit' }],
         show_icon: [TRI, { default: 'inherit' }],
         icon: [{ icon: {} }],
@@ -2252,26 +2239,46 @@ const makeSchema = (config, t) => {
   const actions = () => group('actions_group', t.groups.actions, [
     sel('tap_action', ACTION), sel('hold_action', ACTION), sel('double_tap_action', ACTION),
   ]);
-  const section = (name, title, { handle = false } = {}) => ({
-    type: 'expandable',
-    name,
-    title,
-    schema: [
-      sel('entity', { entity: {} }),
-      sel('attribute', TEXT),
-      sel('value', MULTILINE),
-      sel('show_value', BOOL),
-      sel('graph_role', choice(t.graph_roles)),
-      ...(handle ? [{ ...sel('show_handle', BOOL), needs: HANDLE_BOUND[name] }, sel('current_limit', choice(t.limits))] : []),
-      sel('position', positions),
-      group('label_group', t.groups.label, [sel('show_name', TRI), sel('label', TEXT),
-        sel('label_position', choice(t.label_positions))]),
-      group('icon_group', t.groups.icon, [sel('show_icon', TRI), sel('icon', { icon: {} }), sel('state_color', TRI)]),
-      group('style_group', t.groups.style, [sel('block_font_size', TEXT), sel('color', colors), sel('line_color', colors)]),
-      actions(),
-      sel('entities', items),
-    ],
-  });
+  const known = (name) => !!config[name].entity || !isEmpty(config[name].value);
+  const handleOn = (name) => {
+    const p = config[name];
+    return known(HANDLE_BOUND[name]) && !!p.entity && p.entity.split('.')[0] in CONTROLS && flag(p.show_handle, undefined, true);
+  };
+  const section = (name, title, { handle = false } = {}) => {
+    const p = config[name];
+    const exists = known(name);
+    const main = exists && flag(p.show_value, undefined, true);
+    const shown = main || (exists && !!p.entities?.length);
+    const icon = main && flag(p.show_icon, config.show_icon, true);
+    const inline = main && !!p.label && p.label_position === 'inline';
+    const controlled = handle && known(HANDLE_BOUND[name]) && !!p.entity && p.entity.split('.')[0] in CONTROLS;
+    return {
+      type: 'expandable',
+      name,
+      title,
+      schema: [
+        sel('entity', { entity: {} }),
+        only(p.entity, sel('attribute', TEXT)),
+        sel('value', MULTILINE),
+        only(exists, sel('show_value', BOOL)),
+        ...(handle ? [only(controlled, { ...sel('show_handle', BOOL), needs: HANDLE_BOUND[name] }),
+          only(handleOn(name) && known('current'), sel('current_limit', choice(t.limits)))] : []),
+        only(shown, sel('position', positions)),
+        group('label_group', t.groups.label, [only(main && p.entity && !inline && !p.name, sel('show_name', TRI)), only(shown, sel('label', TEXT)),
+          only(main && p.label, sel('label_position', choice(t.label_positions)))]),
+        group('icon_group', t.groups.icon, [only(main && (p.entity || p.icon), sel('show_icon', TRI)), only(icon, sel('icon', { icon: {} })),
+          only(icon && p.entity, sel('state_color', TRI))]),
+        group('style_group', t.groups.style, [only(shown, sel('block_font_size', TEXT)), only(main, sel('color', colors)),
+          only(shown, sel('line_color', colors))]),
+        actions(),
+        only(exists, sel('entities', items)),
+      ],
+    };
+  };
+  const graph = { ...GRAPH_DEFAULTS, ...config.graph };
+  const on = !!graph.intensity;
+  const timed = on && graph.axis === 'time';
+  const session = timed && graph.time_range === 'session';
   return [
     sel('title', TEXT),
     section('min', t.points.min),
@@ -2300,25 +2307,28 @@ const makeSchema = (config, t) => {
       name: 'graph',
       title: t.groups.graph,
       schema: [
-        sel('chart_type', choice(t.chart_types)),
-        sel('axis', choice(t.axes)),
-        // rozsah a šířka mají smysl jen u časové osy
-        ...(config.graph?.axis === 'time' ? [sel('time_range', choice(t.time_ranges)), sel('width', choice(t.widths))] : []),
-        sel('hours_to_show', { number: { mode: 'box', min: 1, step: 1, unit_of_measurement: 'h' } }),
-        sel('overlap', choice(t.overlaps)),
-        sel('label_opacity', { number: { mode: 'slider', min: 0, max: 100, step: 5, unit_of_measurement: '%' } }),
-        sel('color_from', colors),
-        sel('color_to', colors),
-        sel('opacity', { number: { mode: 'slider', min: 0, max: 100, step: 5, unit_of_measurement: '%' } }),
-        sel('bar_gap', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
-        sel('max_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
-        sel('max_layers', { number: { mode: 'box', min: 0, step: 1 } }),
+        sel('intensity', { entity: {} }),
+        only(on, sel('chart_type', choice(t.chart_types))),
+        only(on, sel('axis', choice(t.axes))),
+        only(timed, sel('time_range', choice(t.time_ranges))),
+        only(timed && !session, sel('hours_to_show', { number: { mode: 'box', min: 1, step: 1, unit_of_measurement: 'h' } })),
+        only(on && (session || !timed), sel('start_time', { entity: {} })),
+        only(session, sel('end_time', { entity: {} })),
+        only(timed, sel('width', choice(t.widths))),
+        only(on, sel('overlap', choice(t.overlaps))),
+        only(on && graph.overlap !== 'none', sel('label_transparency', PERCENT)),
+        only(on, sel('color_from', colors)),
+        only(on, sel('color_to', colors)),
+        only(on, sel('transparency', PERCENT)),
+        only(on && graph.chart_type === 'bar', sel('bar_gap', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } })),
+        only(on, sel('max_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } })),
+        only(on, sel('max_layers', { number: { mode: 'box', min: 0, step: 1 } })),
       ],
     },
     group('look_group', t.groups.look, [
       sel('theme', { theme: {} }),
       sel('current_color', { ui_color: {} }),
-      sel('target_color', { ui_color: {} }),
+      only(known('target'), sel('target_color', { ui_color: {} })),
       sel('line_color', colors),
       sel('bar_height', { number: { mode: 'box', min: 2, max: 80, step: 1, unit_of_measurement: 'px' } }),
       sel('show_name', BOOL),
@@ -2329,12 +2339,12 @@ const makeSchema = (config, t) => {
       sel('short_stems', BOOL),
     ]),
     group('height_group', t.groups.height, [
-      sel('keep_height', BOOL),
-      sel('min_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
+      only(!config.height, sel('keep_height', BOOL)),
+      only(!config.height, sel('min_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } })),
       sel('height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
     ]),
     group('card_actions_group', t.groups.card_actions, [
-      sel('step', { number: { mode: 'box', min: 0.001, step: 'any' } }),
+      only(handleOn('start') || handleOn('target'), sel('step', { number: { mode: 'box', min: 0.001, step: 'any' } })),
       sel('tap_action', ACTION), sel('hold_action', ACTION), sel('double_tap_action', ACTION),
     ]),
   ];
@@ -2358,10 +2368,10 @@ const thicknessOk = (t) => (t >= 2 && t <= 8) || (t >= 20 && t <= 80);
 // výchozí hodnoty, které se do konfigurace nezapisují
 const POINT_DEFAULTS = {
   position: 'auto', show_value: true, show_handle: true, current_limit: 'none', label_position: 'above',
-  show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit', graph_role: 'none',
+  show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit',
 };
 const CARD_DEFAULTS = { show_name: false, show_icon: true, state_color: true, line_color: 'expected', keep_height: false };
-const ENTRY_DEFAULTS = { show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit', graph_role: 'none' };
+const ENTRY_DEFAULTS = { show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit' };
 const cleanEntry = (e) => compact(e, ENTRY_DEFAULTS);
 const compact = (o, defaults = {}) => Object.fromEntries(Object.entries(o)
   .filter(([k, v]) => !isEmpty(v) && !(k in defaults && defaults[k] === v)));
@@ -2440,11 +2450,12 @@ class IntervalSliderCardEditor extends HTMLElement {
     if (data.intervals) {
       data.intervals = data.intervals.map((i) => ({ position: 'auto', line_color: 'expected', ...i, entities: entries(i.entities) }));
     }
-    // schéma se mění jen s jazykem, s barvami karty (vzorky ve výběru) a s osou grafu, jinak se formulář nepřekresluje celý
-    const variant = [this._hass.locale?.language, this._config.current_color, this._config.target_color, this._config.graph?.axis].join('|');
-    if (this._schemaFor !== variant) {
-      this._schemaFor = variant;
-      this._form.schema = makeSchema(this._config, this._t);
+    // schéma se předá, jen když se změnilo (jazyk, vzorky barev, neaktivní volby), jinak se formulář nepřekresluje celý
+    const schema = makeSchema(this._config, this._t);
+    const key = JSON.stringify(schema);
+    if (this._schemaKey !== key) {
+      this._schemaKey = key;
+      this._form.schema = schema;
     }
     this._form.data = { ...CARD_DEFAULTS, ...data };
     // opravy překlepů se rovnou zapíšou do konfigurace

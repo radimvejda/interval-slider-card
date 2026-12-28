@@ -123,59 +123,53 @@ An entity is an entity ID, a [template](#templates), or an object.
 | `unit` | Custom unit |
 | `icon` | Custom icon, `false` hides it |
 | `show_icon`, `show_name`, `state_color` | Override the card setting |
-| `graph_role` | Use in the [progress graph](#progress-graph): `intensity`, `start`, `end`, or `none` (default) |
 | `font_size`, `font_weight`, `color` | Value style |
 | `name_font_size`, `name_color` | Name style |
 | `tap_action`, `hold_action`, `double_tap_action` | Standard Home Assistant actions (tap defaults to more info) |
 
 ## Progress graph
 
-Set `graph_role: intensity` on one value, on a point or on any entity listed under a point or an interval, and the card
-draws its history along the slider. The horizontal axis is one of:
+Set `intensity` in `graph` to an entity, for example the charging power, and the card draws its history along the
+slider. The horizontal axis is one of:
 
+- `axis: time`: how the value changed in time, from the start to the expected end of the progress or for the last hours.
 - `axis: value`: between `start` and `current`, how high the value was while the slider passed each place. For a
   charging session it is the charging power at each battery level.
-- `axis: time`: how the value changed in time, for the last hours or from the start to the expected end of the progress.
 
 ```yaml
-current:
-  entity: sensor.ev_soc
-  entities:
-    - entity: sensor.ev_power
-      graph_role: intensity
-    - entity: sensor.ev_charge_end
-      graph_role: end     # optional, used by the time axis
-graph:                    # optional
-  axis: time
-  chart_type: line
-  color_to: green
+graph:
+  intensity: sensor.ev_power
+  end_time: sensor.ev_charge_end    # optional
 ```
 
 | Option | Default | Description |
 |---|---|---|
+| `intensity` | | Entity whose history is drawn. The graph is off without it |
 | `chart_type` | `bar` | `bar` or `line` |
-| `axis` | `value` | `value`: the slider value. `time`: time |
+| `axis` | `time` | `time`, or `value` for the slider value |
 | `time_range` | `session` | Time axis only. `session`: from the start to the expected end. `hours`: the last `hours_to_show` hours |
+| `hours_to_show` | 24 | Length of the `hours` range |
+| `start_time` | from the history | Entity with the start of the progress, for the `session` range and the value axis |
+| `end_time` | estimated | Entity with the expected end, for the `session` range |
 | `width` | `position` | Time axis only. `position`: the time range is drawn from `start` to `target` (`min` and `max` when they are missing). `full`: over the whole slider |
-| `hours_to_show` | 24 | Length of the `hours` range. Otherwise how far back the start of the progress is searched for |
-| `color_from` | `card-background` | Color at the slider |
-| `color_to` | `expected` | Color at the end of the bars, and color of the line |
-| `opacity` | 100 | Opacity in % |
 | `overlap` | `tips` | How labels may cover the graph. `none`: not at all, labels and their lines are shifted by the height of the graph. `tips`: they may cover the bars, but no label or line reaches the end of any bar. `full`: the graph is drawn in the background and does not move them |
-| `label_opacity` | 50 | Opacity of the background of all labels in %, used when the graph is on |
-| `max_height` | free space | Height of the highest bar in px |
-| `max_layers` | free space | The same in single-line label layers. With both set, the lower one applies |
+| `label_transparency` | 50 | Transparency of the background of all labels in %, used when the graph is on |
+| `color_from` | `card-background` | Color at the slider |
+| `color_to` | `fulfilled` | Color at the end of the bars, and color of the line |
+| `transparency` | 0 | Transparency of the graph in %, 0 is fully visible |
 | `bar_gap` | 2 | Gap between bars in px |
+| `max_height` | free space | Height of the highest bar in px |
+| `max_layers` | free space | Height of the highest bar as the real height of this many label layers on the side of the graph. Missing layers count as single-line ones. With both limits set, the lower one applies |
 
 - Positive values are drawn above the slider and negative values below it, in the same scale. Each side has its own zero
   at the edge of the slider. The highest bar always has the full height.
-- The intensity needs an entity stored by the recorder, and so does `current`, except with `time_range: hours` or a marked
-  start. The history of a template is not available.
-- **Start of the progress:** the time of the value with `graph_role: start`. Without it, or while it is unknown, the
-  progress begins when `current` was last at `start` (at `min` without a start). If that is not found within
-  `hours_to_show`, the whole period is used.
-- **Expected end:** the time of the value with `graph_role: end`. Without it, or while it is unknown, the end is
-  estimated from the elapsed time and from how far `current` got between `start` and `target`.
+- The intensity must be stored by the recorder, and so must the entity of `current`, except with `time_range: hours` or
+  with `start_time`.
+- **Start of the progress:** the time from `start_time`. Without it, or while it is unknown, the progress begins when
+  `current` was last at `start` (at `min` without a start). If that is not found within the last 24 hours, the whole
+  24 hours are used, so set `start_time` for a longer progress.
+- **Expected end:** the time from `end_time`. Without it, or while it is unknown, the end is estimated from the elapsed
+  time and from how far `current` got between `start` and `target`.
 - The start and the end can be a date and time, a time of day, a Unix timestamp, or a duration with a time unit: elapsed
   for the start, remaining for the end.
 - When the progress takes longer than expected, the graph continues past `target`. At the end of the slider it starts to
