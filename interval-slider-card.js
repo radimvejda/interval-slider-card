@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.4.8';
+const VERSION = '1.4.9';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -129,15 +129,15 @@ const STRINGS = {
     points: { min: 'Minimum', start: 'Start', current: 'Current', target: 'Target', max: 'Maximum' },
     // rozbalovací bloky editoru
     groups: {
-      current: 'Current value', label: 'Name and label', icon: 'Icon', style: 'Appearance', actions: 'Interactions',
+      current: 'Current value', label: 'Name and label', icon: 'Icon', style: 'Appearance', actions: 'Actions',
       slider: 'Slider', points: 'Points', intervals: 'Intervals',
-      look: 'Card appearance', height: 'Card height', card_actions: 'Card interactions', graph: 'Progress graph', graph_size: 'Graph size',
+      look: 'Card appearance', height: 'Card height', card_actions: 'Card actions', graph: 'Progress graph', graph_size: 'Graph size',
     },
     labels: {
       title: 'Title', value: 'Value', entity: 'Entity', attribute: 'Attribute', label: 'Label', icon: 'Icon', name: 'Name',
       show_icon: 'Show icon', show_value: 'Show main value', show_handle: 'Show handle',
       show_name: 'Show entity name', label_position: 'Label position', position: 'Position',
-      tap_action: 'Tap behavior', hold_action: 'Hold behavior', double_tap_action: 'Double tap behavior',
+      tap_action: 'On tap', hold_action: 'On hold', double_tap_action: 'On double tap',
       entities: 'More entities', current_limit: 'Limit relative to the current value',
       step: 'Step', current_color: 'Fill color', target_color: 'Target part color', bar_height: 'Slider thickness',
       block_font_size: 'Font size', font_size: 'Font size', color: 'Color', line_color: 'Line color',
@@ -171,7 +171,7 @@ const STRINGS = {
     },
   },
   cs: {
-    description: 'Slider s body (min, start, aktuální, cíl, max) a intervaly, u kterých se zobrazují hodnoty',
+    description: 'Posuvník s body (min, start, aktuální, cíl, max) a intervaly, u kterých se zobrazují hodnoty',
     entity_not_found: 'Entita nenalezena',
     not_numeric: (id, state) => `${id}: nemá číselnou hodnotu (${state})`,
     template_failed: 'Chyba šablony',
@@ -194,43 +194,43 @@ const STRINGS = {
     config_fixed: (list) => `Konfigurace byla opravena (otevřete editor karty a uložte): ${list}.`,
     config_ignored: (list) => `Neznámé volby, karta je ignoruje: ${list}.`,
     editor_fixed: (list) => `Konfigurace byla opravena: ${list}.`,
-    thickness_removed: (px) => `Tloušťka ${px} px je mimo rozsah (úzký slider 2–8 px, široký 20–80 px), proto byla smazána.`,
+    thickness_removed: (px) => `Tloušťka ${px} px je mimo rozsah (úzký posuvník 2–8 px, široký 20–80 px), proto byla smazána.`,
     height_empty: 'Prázdné: výška podle obsahu. Vyplněné: popisky se zkracují a skrývají, aby se vešly.',
-    height_layers: (n) => `Vejde se nejvýše ${n} jednořádkových vrstev popisků (nad a pod sliderem dohromady).`,
+    height_layers: (n) => `Vejde se nejvýše ${n} jednořádkových vrstev popisků (nad a pod posuvníkem dohromady).`,
     inherit: 'Podle karty',
     yes: 'Ano',
     no: 'Ne',
     colors: { fulfilled: 'Splněno (vyplněná část)', expected: 'Očekávané (úsek k cíli)', 'out-of-range': 'Mimo rozsah (podklad)', 'card-background': 'Pozadí karty' },
-    positions: { above: 'Nad sliderem', below: 'Pod sliderem', auto: 'Automaticky' },
+    positions: { above: 'Nad posuvníkem', below: 'Pod posuvníkem', auto: 'Automaticky' },
     limits: { none: 'Bez omezení', min: 'Nesmí pod aktuální hodnotu', max: 'Nesmí nad aktuální hodnotu' },
     label_positions: { above: 'Nad hodnotou', inline: 'Vedle hodnoty' },
     chart_types: { bar: 'Sloupce', line: 'Spojnice' },
-    axes: { time: 'Čas', value: 'Hodnota slideru' },
+    axes: { time: 'Čas', value: 'Hodnota posuvníku' },
     axes_help: {
       time: 'Kdy a jak silně průběh běžel. Stejně široké sloupce znamenají stejnou dobu, jsou tedy vidět i pauzy.',
-      value: 'Jak silně průběh běžel, když byla hodnota na daném místě slideru. Graf končí u aktuální hodnoty.',
+      value: 'Jak silně průběh běžel, když byla hodnota na daném místě posuvníku. Graf končí u aktuální hodnoty.',
     },
     time_ranges: { session: 'Od začátku do konce', hours: 'Poslední hodiny' },
-    widths: { position: 'Od startu k cíli', full: 'Celý slider' },
+    widths: { position: 'Od startu k cíli', full: 'Celý posuvník' },
     overlaps: { none: 'Bez překryvu', tips: 'S viditelnými špičkami grafu', full: 'S plným překryvem' },
     points: { min: 'Minimum', start: 'Start', current: 'Aktuální', target: 'Cíl', max: 'Maximum' },
     groups: {
-      current: 'Aktuální hodnota', label: 'Název a popisek', icon: 'Ikona', style: 'Vzhled', actions: 'Interakce',
-      slider: 'Slider', points: 'Body', intervals: 'Intervaly',
-      look: 'Vzhled karty', height: 'Výška karty', card_actions: 'Interakce karty', graph: 'Graf průběhu', graph_size: 'Rozměry grafu',
+      current: 'Aktuální hodnota', label: 'Název a popisek', icon: 'Ikona', style: 'Vzhled', actions: 'Akce',
+      slider: 'Posuvník', points: 'Body', intervals: 'Intervaly',
+      look: 'Vzhled karty', height: 'Výška karty', card_actions: 'Akce karty', graph: 'Graf průběhu', graph_size: 'Rozměry grafu',
     },
     labels: {
       title: 'Nadpis', value: 'Hodnota', entity: 'Entita', attribute: 'Atribut', label: 'Popisek', icon: 'Ikona', name: 'Název',
       show_icon: 'Zobrazit ikonu', show_value: 'Zobrazit hlavní hodnotu', show_handle: 'Zobrazit úchyt',
       show_name: 'Zobrazit název entity', label_position: 'Umístění popisku', position: 'Umístění',
-      tap_action: 'Akce po klepnutí', hold_action: 'Akce po podržení', double_tap_action: 'Akce po dvojkliku',
+      tap_action: 'Po klepnutí', hold_action: 'Po podržení', double_tap_action: 'Po dvojkliku',
       entities: 'Další entity', current_limit: 'Omezení vůči aktuální hodnotě',
-      step: 'Krok', current_color: 'Barva vyplnění', target_color: 'Barva cílové části', bar_height: 'Tloušťka slideru',
+      step: 'Krok', current_color: 'Barva vyplnění', target_color: 'Barva cílové části', bar_height: 'Tloušťka posuvníku',
       block_font_size: 'Velikost písma', font_size: 'Velikost písma', color: 'Barva', line_color: 'Barva čar',
       short_stems: 'Krátké svislice (jen v rámci své vrstvy)', layer_gap: 'Min. mezera mezi vrstvami (px)',
       state_color: 'Barva ikon podle stavu', theme: 'Motiv', keep_height: 'Podržet nejvyšší dosaženou výšku',
       min_height: 'Minimální výška karty', height: 'Pevná výška karty',
-      intensity: 'Intenzita (výška sloupce)', start_time: 'Od', end_time: 'Do', axis: 'Vodorovná osa', time_range: 'Časový rozsah', width: 'Šířka grafu', chart_type: 'Typ grafu', color_from: 'Barva u slideru', color_to: 'Barva na konci',
+      intensity: 'Intenzita (výška sloupce)', start_time: 'Od', end_time: 'Do', axis: 'Vodorovná osa', time_range: 'Časový rozsah', width: 'Šířka grafu', chart_type: 'Typ grafu', color_from: 'Barva u posuvníku', color_to: 'Barva na konci',
       transparency: 'Průhlednost grafu', overlap: 'Popisky přes graf', label_transparency: 'Průhlednost pozadí popisků', max_height: 'Maximální výška', max_layers: 'Maximální výška ve vrstvách popisků',
       bar_gap: 'Mezera mezi sloupci', hours_to_show: 'Počet',
     },
@@ -241,9 +241,9 @@ const STRINGS = {
       entry: 'Text nebo šablona {{ … }}, zobrazí se místo hodnoty entity.',
     },
     helpers: {
-      bar_height: 'Určuje i tvar slideru. 2–8 px: úzký slider s kulatým úchytem (3× tloušťka). 20–80 px: široký slider '
-        + 's úchytem na polovinu výšky. Prázdné: široký podle motivu (jinak 36 px). Úzký slider v HA má 4 px.',
-      current_color: 'Prázdné: výchozí barva slideru.',
+      bar_height: 'Určuje i tvar posuvníku. 2–8 px: úzký posuvník s kulatým úchytem (3× tloušťka). 20–80 px: široký posuvník '
+        + 's úchytem na polovinu výšky. Prázdné: široký podle motivu (jinak 36 px). Úzký posuvník v HA má 4 px.',
+      current_color: 'Prázdné: výchozí barva posuvníku.',
       target_color: 'Prázdné: stejná jako vyplnění.',
       keep_height: 'Karta se jen zvětšuje, ať okolní karty neposkakují.',
       intensity: 'Graf ukazuje historii této entity, například výkon. Prázdné: bez grafu.',
@@ -2285,6 +2285,7 @@ const makeSchema = (raw, t) => {
       description_field: 'name',
       fields: fields(t.entry_labels, {
         entity: [{ entity: {} }],
+        attribute: [TEXT],
         value: [MULTILINE, { description: t.value_help.entry }],
         name: [TEXT],
         show_name: [TRI, { default: 'inherit' }],
@@ -2293,7 +2294,8 @@ const makeSchema = (raw, t) => {
         state_color: [TRI, { default: 'inherit' }],
         color: [colors],
         font_size: [TEXT],
-        attribute: [TEXT],
+        // nadpis; okno položky neumí rozbalovací bloky, prázdná hodnota se neukládá
+        actions_title: [{ constant: { label: t.groups.actions, value: '' } }],
         tap_action: [ACTION],
         hold_action: [ACTION],
         double_tap_action: [ACTION],

@@ -6,6 +6,14 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.9
+
+### Changed
+
+- Visual editor, window of a listed entity: `Attribute` is right below `Entity`, and the three actions have the heading
+  `Actions`. The action fields are now `On tap`, `On hold` and `On double tap` in the whole editor.
+- Czech texts use the word "posuvník" for the slider.
+
 ## 1.4.8
 
 ### Changed
