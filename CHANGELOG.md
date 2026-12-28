@@ -6,6 +6,27 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.3
+
+### Added
+
+- Time axis of the progress graph, `axis: time`. The slider value stays the default axis.
+- `time_range` for the time axis: `session` from the start to the expected end of the progress, or `hours` for the last
+  `hours_to_show` hours.
+- The start and the expected end can be marked on any value with `graph_role: start` and `graph_role: end`. Otherwise the
+  start is found in the history, and the end is estimated from the elapsed time and the distance to the target. A marked
+  start also limits the graph with the value axis.
+- `width` for the time axis: `position` draws the time range from `start` to `target`, and past the target when the
+  progress takes longer, `full` draws it over the whole slider.
+
+### Changed
+
+- `graph_role: intensity` replaces `intensity: true`. In the editor it is one list, `Use in the progress graph`.
+
+### Update your configuration
+
+- Replace `intensity: true` with `graph_role: intensity`.
+
 ## 1.4.2
 
 ### Added
