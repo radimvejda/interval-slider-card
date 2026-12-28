@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 const INSET = 12;
@@ -23,11 +23,15 @@ ha-card{display:block;box-sizing:border-box;padding:16px;overflow:hidden}
 .stage{position:relative;width:100%}
 svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 line{stroke:var(--rsc-line);stroke-width:1}
-/* bez vlastní první barvy přechod začíná průhledně, tedy barvou pozadí karty */
-.graph .from{stop-color:var(--rsc-graph-from,var(--rsc-graph-to));stop-opacity:var(--rsc-graph-from-opacity)}
-.graph .to{stop-color:var(--rsc-graph-to)}
-.graph .area{opacity:.4}
-.graph .curve{fill:none;stroke:var(--rsc-graph-to);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.from{stop-color:var(--rsc-graph-from)}
+.to{stop-color:var(--rsc-graph-to)}
+.area{opacity:.4}
+/* obrys čar v barvě pozadí; všechny obrysy leží pod všemi čarami, takže nepřekryjí ani čáru těsně vedle */
+.halo{fill:none;stroke-linejoin:round;stroke-linecap:round}
+.halo line,.halo path{stroke:var(--ha-card-background,var(--card-background-color,#fff))}
+.halo line{stroke-width:3}
+.halo path{stroke-width:4}
+.curve{fill:none;stroke:var(--rsc-graph-to);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .bar{position:absolute;left:${INSET}px;right:${INSET}px;height:var(--rsc-box);touch-action:pan-y}
 .track{position:absolute;left:0;right:0;top:50%;height:var(--rsc-track);transform:translateY(-50%);border-radius:var(--rsc-radius);overflow:hidden}
 .track::before{content:'';position:absolute;inset:0;background:var(--rsc-bg);opacity:var(--rsc-bg-opacity)}
@@ -35,10 +39,14 @@ line{stroke:var(--rsc-line);stroke-width:1}
 .seg.cur{background:var(--rsc-current)}
 .seg.tgt{background:color-mix(in srgb,var(--rsc-target) calc(var(--control-slider-background-opacity,.2) * 100%),var(--ha-card-background,var(--card-background-color,#fff)))}
 .block{position:absolute;z-index:1;width:max-content;max-width:100%;box-sizing:border-box;text-align:center;line-height:1.3;
-  padding:0 3px;display:flex;flex-direction:column;align-items:center;font-size:var(--rsc-font,14px);background:var(--ha-card-background,var(--card-background-color,#fff))}
-.caption{font-size:.85em;color:var(--secondary-text-color)}
-.row{display:flex;gap:4px;align-items:center;justify-content:center;width:max-content;max-width:100%;min-width:0;min-height:20px;box-sizing:border-box;border:0;background:none;
-  padding:0 1px;font:inherit;font-size:inherit;color:var(--primary-text-color);white-space:nowrap;border-radius:4px;
+  display:flex;flex-direction:column;align-items:center;font-size:var(--rsc-font,14px);
+  --rsc-bg-text:var(--ha-card-background,var(--card-background-color,#fff));
+  text-shadow:1px 0 var(--rsc-bg-text),-1px 0 var(--rsc-bg-text),0 1px var(--rsc-bg-text),0 -1px var(--rsc-bg-text)}
+/* každý řádek má vlastní pozadí, vedle kratších řádků tak zůstane graf vidět */
+.caption,.row{background:color-mix(in srgb,var(--rsc-bg-text) var(--rsc-label-opacity),transparent);border-radius:4px}
+.caption{font-size:.85em;color:var(--secondary-text-color);padding:0 3px;box-sizing:border-box}
+.row{display:flex;gap:4px;align-items:center;justify-content:center;width:max-content;max-width:100%;min-width:0;min-height:20px;box-sizing:border-box;border:0;
+  padding:0 4px;font:inherit;font-size:inherit;color:var(--primary-text-color);white-space:nowrap;text-shadow:inherit;
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 button.row{cursor:pointer}
 button.row:hover{background:var(--secondary-background-color)}
@@ -103,7 +111,7 @@ const STRINGS = {
     limits: { none: 'No limit', min: 'Not below the current value', max: 'Not above the current value' },
     label_positions: { above: 'Above the value', inline: 'Next to the value' },
     chart_types: { bar: 'Bars', line: 'Line' },
-    graph_labels: { overlap: 'May cover the graph', push: 'All beyond the graph', ends: 'Right beyond the bars below them' },
+    overlaps: { none: 'No overlap', tips: 'Bar tips stay visible', full: 'Full overlap' },
     points: { min: 'Minimum', start: 'Start', current: 'Current', target: 'Target', max: 'Maximum' },
     // rozbalovací bloky editoru
     groups: {
@@ -122,7 +130,7 @@ const STRINGS = {
       state_color: 'Color icons by state', theme: 'Theme', keep_height: 'Keep the largest height reached',
       min_height: 'Minimum card height', height: 'Fixed card height',
       intensity: 'Intensity for the progress graph', chart_type: 'Graph type', color_from: 'Color at the slider', color_to: 'Color at the top',
-      opacity: 'Opacity', labels: 'Points and intervals', max_height: 'Maximum height', max_layers: 'Maximum height in label layers',
+      opacity: 'Opacity', overlap: 'Labels over the graph', label_opacity: 'Label background opacity', max_height: 'Maximum height', max_layers: 'Maximum height in label layers',
       bar_gap: 'Gap between bars', hours_to_show: 'Hours to show',
     },
     // popisky, které se v seznamech entit a intervalů liší od společných
@@ -139,8 +147,6 @@ const STRINGS = {
       target_color: 'Empty: same as the fill.',
       keep_height: 'The card only grows, so neighboring cards do not jump.',
       chart_type: 'The graph appears when "Intensity for the progress graph" is on for one of the values.',
-      color_from: 'Empty: card background.',
-      color_to: 'Empty: same as the fill.',
       max_height: 'Empty: uses the free space.',
       max_layers: 'With both limits set, the lower one applies.',
       hours_to_show: 'How far back the start of the progress is searched for.',
@@ -182,7 +188,7 @@ const STRINGS = {
     limits: { none: 'Bez omezení', min: 'Nesmí pod aktuální hodnotu', max: 'Nesmí nad aktuální hodnotu' },
     label_positions: { above: 'Nad hodnotou', inline: 'Vedle hodnoty' },
     chart_types: { bar: 'Sloupce', line: 'Spojnice' },
-    graph_labels: { overlap: 'Smí překrýt graf', push: 'Všechny až za grafem', ends: 'Těsně za sloupci pod nimi' },
+    overlaps: { none: 'Bez překryvu', tips: 'S viditelnými špičkami grafu', full: 'S plným překryvem' },
     points: { min: 'Minimum', start: 'Start', current: 'Aktuální', target: 'Cíl', max: 'Maximum' },
     groups: {
       current: 'Aktuální hodnota', label: 'Název a popisek', icon: 'Ikona', style: 'Vzhled', actions: 'Interakce',
@@ -200,7 +206,7 @@ const STRINGS = {
       state_color: 'Barva ikon podle stavu', theme: 'Motiv', keep_height: 'Podržet nejvyšší dosaženou výšku',
       min_height: 'Minimální výška karty', height: 'Pevná výška karty',
       intensity: 'Intenzita pro graf průběhu', chart_type: 'Typ grafu', color_from: 'Barva u slideru', color_to: 'Barva na konci',
-      opacity: 'Krytí', labels: 'Body a intervaly', max_height: 'Maximální výška', max_layers: 'Maximální výška ve vrstvách popisků',
+      opacity: 'Krytí', overlap: 'Popisky přes graf', label_opacity: 'Krytí pozadí popisků', max_height: 'Maximální výška', max_layers: 'Maximální výška ve vrstvách popisků',
       bar_gap: 'Mezera mezi sloupci', hours_to_show: 'Počet hodin historie',
     },
     entry_labels: { color: 'Barva hodnoty', state_color: 'Barva ikony podle stavu' },
@@ -216,8 +222,6 @@ const STRINGS = {
       target_color: 'Prázdné: stejná jako vyplnění.',
       keep_height: 'Karta se jen zvětšuje, ať okolní karty neposkakují.',
       chart_type: 'Graf se zobrazí, když u některé hodnoty zapnete „Intenzita pro graf průběhu“.',
-      color_from: 'Prázdné: pozadí karty.',
-      color_to: 'Prázdné: stejná jako vyplnění.',
       max_height: 'Prázdné: využije volné místo.',
       max_layers: 'Při vyplnění obou omezení platí to nižší.',
       hours_to_show: 'Jak daleko zpět se hledá začátek průběhu.',
@@ -237,6 +241,7 @@ const el = (tag, cls, parent) => {
   return e;
 };
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const percent = (v, d) => clamp(isNum(v) ? Number(v) : d, 0, 100);
 const isNum = (v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v));
 
 const isEmpty = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
@@ -257,7 +262,7 @@ const ENTRY_KEYS = ['entity', 'value', 'name', 'attribute', 'unit', 'icon', 'sho
 const POINT_KEYS = [...ENTRY_KEYS, 'label', 'label_position', 'show_value', 'show_handle', 'current_limit',
   'block_font_size', 'line_color', 'position', 'entities'];
 const INTERVAL_KEYS = ['from', 'to', 'label', 'line_color', 'block_font_size', 'position', 'entities'];
-const GRAPH_KEYS = ['chart_type', 'color_from', 'color_to', 'opacity', 'labels', 'max_height', 'max_layers', 'bar_gap', 'hours_to_show'];
+const GRAPH_KEYS = ['chart_type', 'color_from', 'color_to', 'opacity', 'overlap', 'label_opacity', 'max_height', 'max_layers', 'bar_gap', 'hours_to_show'];
 const CARD_KEYS = ['title', ...KEYS, 'intervals', 'graph', 'unit', 'step', 'bar_height', 'current_color', 'target_color', 'line_color',
   'font_size', 'layer_gap', 'short_stems', 'state_color', 'show_icon', 'show_name', 'theme', 'keep_height',
   'min_height', 'height', ...ACTIONS];
@@ -267,7 +272,7 @@ const HANDLE_KEYS = ['show_handle', 'current_limit'];
 const HA_KEYS = ['type', 'view_layout', 'layout_options', 'grid_options', 'visibility', 'card_mod'];
 const ENUMS = {
   position: ['above', 'below', 'auto'], current_limit: ['none', 'min', 'max'], label_position: ['above', 'inline'],
-  chart_type: ['bar', 'line'], labels: ['overlap', 'push', 'ends'],
+  chart_type: ['bar', 'line'], overlap: ['none', 'tips', 'full'],
 };
 
 // vzdálenost dvou slov včetně prohození sousedních písmen
@@ -421,12 +426,16 @@ const color = (c) => {
 };
 
 /* ---------- graf průběhu: intenzita podle polohy na slideru, čistý výpočet bez DOM ---------- */
-const GRAPH_DEFAULTS = { chart_type: 'bar', opacity: 100, labels: 'overlap', bar_gap: 2, hours_to_show: 24 };
+const GRAPH_DEFAULTS = {
+  chart_type: 'bar', color_from: 'expected', color_to: 'fulfilled', opacity: 100, overlap: 'tips', label_opacity: 100,
+  bar_gap: 2, hours_to_show: 24,
+};
 const GRAPH = {
   BAR: 6, // šířka sloupce
   ZERO: 3, // odsazení nuly od vnější hrany slideru
-  CLEAR: 4, // mezera mezi koncem sloupců a popisky
-  AUTO: 40, // výška bez omezení, kterou si graf vyhradí, i když pro něj není volné místo
+  CLEAR: 8, // mezera mezi grafem a popisky, které ho nesmí překrýt
+  TIP: 4, // kolik z konce sloupce musí být vidět nad popiskem, který ho překrývá
+  AUTO: [40, 56, 72, 88, 104], // výšky bez omezení; s viditelnými špičkami se vybírá, při které popisky zaberou nejméně
   LOW: 16, // nejmenší výška, na kterou ho stlačí pevná výška karty
 };
 
@@ -506,13 +515,6 @@ const graphColumns = (segments, start, current, { X, pitch, gap }) => {
   return { cols, l: Math.min(xs, xc), r: Math.max(xs, xc), above: top.above / max, below: top.below / max };
 };
 
-/** Kolik místa od slideru potřebuje graf na straně side v rozsahu l-r při výšce size. */
-const graphReach = (graph, size, side, l, r, perColumn) => {
-  if (!graph?.[side] || l >= graph.r || r <= graph.l) return 0;
-  const part = perColumn ? Math.max(0, ...graph.cols.filter((c) => c.l < r && c.r > l).map((c) => c[side])) : graph[side];
-  return part && GRAPH.ZERO + part * size + GRAPH.CLEAR;
-};
-
 /* ---------- rozložení popisků: čistá geometrie bez DOM, aby šlo zkoušet víc variant ---------- */
 const GAP = 16; // mezera mezi sliderem a prvním patrem
 const bounds = (b) => [b.c - b.w / 2, b.c + b.w / 2];
@@ -528,7 +530,7 @@ const makeCtx = (W, v, config, barBox, NI, graph) => {
   const OVER = 7; // blok přesahuje svislici o přesah textu 3 px + odsazení bloku 4 px
   return {
     W, pct, barBox, OVER,
-    graph, // { graph: sloupce nebo null, size: výška v px, labels, uncover: popisky se mu mají vyhnout, když to jde }
+    graph, // { graph: sloupce nebo null, sizes: výšky v px, ze kterých se vybírá, overlap }
     X: (x) => INSET + pct(x) * (W - 2 * INSET),
     PAD: 4, // odsazení popisku zarovnaného ke kraji intervalu
     LIFT: 4, // mezera mezi čárou a popiskem vysunutým nad čáru
@@ -739,7 +741,7 @@ const resolvePoints = (ctx, points) => {
  *  tight - popisek se smí posunout do strany jen málo, jinak jde do dalšího patra
  *  far   - úzký interval smí popisek vysunout nad texty sousedů místo přechodu do dalšího patra
  * Cena je v pixelech: výška karty + čtverce posunů popisků do stran / 20 + čtverce vysunutí nad čáru / 20
- * + 6 za každé prohozené pořadí vnoření + 2 za každé patro navíc + až 40 za popisek přes celý graf.
+ * + 6 za každé prohozené pořadí vnoření + 2 za každé patro navíc - polovina výšky grafu.
  */
 const arrange = (ctx, points, intervals, { far = false, nest = true, tight = false } = {}) => {
   const { W, PAD, LIFT, N0, NI, LG, SPACE, WALL_L, WALL_R } = ctx;
@@ -889,28 +891,39 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
 
   // rozměry pater: N = vzdálenost vodorovných čar od hrany patra, H = celková výška patra.
   // Popisky jsou vždy vystředěné na čáře (nebo nad ní); vyšší popisek si vyžádá delší svislici.
-  const { graph, size, labels, uncover } = ctx.graph;
-  const layout = (name) => {
+  const { graph, sizes, overlap } = ctx.graph;
+  const layout = (name, size) => {
     const lanes = lanesBy[name].filter((l) => l && l.length);
     const side = graph?.[name] || 0;
-    // co je z popisku nebo čáry nad grafem; hodnota od linky patra k nejbližší hraně směrem ke slideru
+    const onGraph = (p) => side && p.l < graph.r && p.r > graph.l;
+    // čáry a popisek prvku; low a high = vzdálenost bližší a vzdálenější hrany od linky patra
     const parts = (b) => {
-      if (b.kind === 'point') return [{ l: b.l, r: b.r, low: -b.h / 2 }];
+      if (b.kind === 'point') return [{ l: b.l, r: b.r, low: -b.h / 2, high: b.h / 2 }];
       const low = b.mode === 'a' ? -b.h / 2 : b.mode === 'far' ? b.off : LIFT;
-      return [{ l: b.x1, r: b.x2, low: 0 }, { l: b.tl, r: b.tr, low }];
+      return [{ l: b.x1, r: b.x2, low: 0, high: 0, line: true }, { l: b.tl, r: b.tr, low, high: low + b.h }];
     };
-    const over = (lane) => side && lane.some((b) => parts(b).some((p) => p.l < graph.r && p.r > graph.l));
-    // graf smí být překrytý vnitřními patry, končí ale před nejvzdálenějším patrem, které nad ním leží
-    const outer = lanes.reduce((found, lane, n) => (over(lane) ? n : found), -1);
+    // o kolik je potřeba část prvku odsunout od slideru, když leží ve vzdálenosti low až high
+    const conflict = (p, low, high) => {
+      if (overlap === 'none') return side ? GRAPH.ZERO + side * size + GRAPH.CLEAR - low : 0;
+      if (overlap === 'full' || p.line || !onGraph(p)) return 0;
+      const hidden = graph.cols.filter((c) => c[name] && c.l < p.r && c.r > p.l).map((c) => GRAPH.ZERO + c[name] * size)
+        .filter((tip) => tip > low - GRAPH.TIP / 2 && tip < high + GRAPH.TIP);
+      return hidden.length ? Math.max(...hidden) + GRAPH.TIP / 2 - low : 0;
+    };
+    // nejmenší vzdálenost linky od hrany patra (aspoň from), při které prvky graf překrývají jen dovoleným způsobem
+    const settle = (items, from, base) => {
+      const all = items.flatMap(parts);
+      for (let up = from; ;) {
+        const more = Math.max(0, ...all.map((p) => conflict(p, base + up + p.low, base + up + p.high)));
+        if (more < 0.01) return up;
+        up += more;
+      }
+    };
+    // plný překryv: graf využije místo až k nejvzdálenějšímu patru, které nad ním leží
+    const outer = lanes.reduce((found, lane, n) => (lane.some((b) => parts(b).some(onGraph)) ? n : found), -1);
     let base = GAP;
     let room = Infinity;
     const dims = lanes.map((lane, n) => {
-      const reach = (b) => Math.max(0, ...parts(b).map((p) => {
-        const need = labels === 'overlap' && n !== outer ? 0
-          : labels === 'push' ? side && GRAPH.ZERO + side * size + GRAPH.CLEAR
-            : graphReach(graph, size, name, p.l, p.r, labels === 'ends');
-        return need && need - base - p.low;
-      }));
       const hasIv = lane.some((b) => b.kind === 'span');
       const pts = lane.filter((b) => b.kind === 'point');
       let N = hasIv ? (n === 0 ? N0 : NI) : 0;
@@ -922,11 +935,9 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
           .map((o) => (o.mode === 'a' ? o.h / 2 : LIFT + o.h));
         b.off = Math.max(LIFT, ...reach) + 4;
       });
-      // odsunutí za graf: celé patro stejně, jen u „ends“ se každý popisek bodu posouvá sám
-      pts.forEach((p) => { p.up = hasIv ? N : p.h / 2; });
-      const own = labels === 'ends' ? lane.filter((b) => b.kind === 'span') : lane;
-      N = Math.max(N, ...own.map(reach));
-      pts.forEach((p) => { p.up = Math.max(p.up, labels === 'ends' ? reach(p) : N); });
+      // intervaly patra mají společnou linku, popisek bodu se kvůli grafu posouvá sám
+      if (hasIv) N = settle(lane.filter((b) => b.kind === 'span'), N, base);
+      pts.forEach((p) => { p.up = settle([p], hasIv ? N : p.h / 2, base); });
       if (n === outer) room = Math.min(...lane.flatMap((b) => parts(b).map((p) => base + (b.up ?? N) + p.low)));
       const H = Math.max(...lane.map((b) => {
         if (b.kind === 'point') return b.up + b.h / 2;
@@ -936,12 +947,15 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
       return { N, H };
     });
     const extent = Math.max(lanes.length ? base - LG + 2 : 8, side && GRAPH.ZERO + side * size + 2);
-    // nejvyšší graf, který se na tuto stranu vejde bez dalšího odsouvání
-    const free = side ? (Math.min(room, extent + GRAPH.CLEAR - 2) - GRAPH.ZERO - GRAPH.CLEAR) / side : Infinity;
-    return { lanes, dims, extent, free, outer };
+    // nejvyšší graf, který se na tuto stranu vejde
+    const free = side ? (Math.min(room - GRAPH.TIP, extent - 2) - GRAPH.ZERO) / side : Infinity;
+    return { lanes, dims, extent, free };
   };
-  const above = layout('above');
-  const below = layout('below');
+  // vyšší graf je lepší, jen když kvůli němu karta naroste o méně než polovinu rozdílu
+  const price = (size) => layout('above', size).extent + layout('below', size).extent - size / 2;
+  const size = sizes.length > 1 ? sizes.map((x) => [price(x), x]).reduce((a, b) => (b[0] < a[0] ? b : a))[1] : sizes[0];
+  const above = layout('above', size);
+  const below = layout('below', size);
   const placed = intervals.filter((b) => b.mode);
   // posun do stran oproti poloze bez kolizí (u intervalů nad čárou a u bodů start, current, target)
   const shifted = [...placed.filter((b) => b.mode === 'lift'), ...points.filter((p) => PRIORITY.includes(p.key))];
@@ -951,13 +965,7 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     + placed.filter((i) => i.side === o.side && isInside(i, o) && o.lane <= i.lane).length, 0);
   const layers = [above, below].reduce((t, sd) => t + sd.lanes.reduce(
     (u, lane, n) => u + n * lane.filter((b) => b.kind === 'span').length, 0), 0);
-  // automaticky umístěné popisky graf zakrývají, jen když by karta jinak výrazně vyrostla
-  const covered = labels !== 'overlap' || !graph || !uncover ? 0 : [...placed, ...points].reduce((t, b) => {
-    const [l, r] = b.kind === 'point' ? [b.l, b.r] : [b.tl, b.tr];
-    const inner = b.lane < (b.side === 'above' ? above : below).outer;
-    return t + (inner ? 40 * graph[b.side] * Math.max(0, Math.min(r, graph.r) - Math.max(l, graph.l)) / (graph.r - graph.l) : 0);
-  }, 0);
-  return { above, below, cost: [Math.round(above.extent + below.extent + shift + raise + 6 * swaps + 2 * layers + covered)] };
+  return { above, below, size, cost: [Math.round(above.extent + below.extent - size / 2 + shift + raise + 6 * swaps + 2 * layers)] };
 };
 
 class IntervalSliderCard extends HTMLElement {
@@ -992,6 +1000,7 @@ class IntervalSliderCard extends HTMLElement {
       const t = this._src[k];
       if (attribute && t?.entity && !t.attribute) this._src[k] = { ...t, attribute };
     }
+    this._overlap = ENUMS.overlap.includes(c.graph.overlap) ? c.graph.overlap : GRAPH_DEFAULTS.overlap;
     // intenzita grafu: první označená hodnota, u bodu jeho hlavní hodnota
     const marked = (list) => list.filter((e) => flag(e.intensity, undefined, false));
     this._intensity = [
@@ -1249,11 +1258,13 @@ class IntervalSliderCard extends HTMLElement {
     this._ro?.disconnect();
     this._stage = el('div', `stage ${thin ? 'thin' : 'wide'}`, card);
     this._width = 0;
-    // graf je pod čarami, popisky i úchyty
-    [this._graphSvg, this._svg] = ['graph', 'lines'].map((cls) => {
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('class', cls);
-      return this._stage.appendChild(svg);
+    // odspodu: plochy grafu, obrysy čar, spojnice grafu, čáry popisků; popisky a úchyty jsou nad tím vším
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = this._stage.appendChild(document.createElementNS(NS, 'svg'));
+    [this._fills, this._halo, this._curves, this._lines] = ['fills', 'halo', 'curves', 'lines'].map((cls) => {
+      const g = svg.appendChild(document.createElementNS(NS, 'g'));
+      g.setAttribute('class', cls);
+      return g;
     });
     this._bar = el('div', 'bar', this._stage);
     this._bar.addEventListener('click', (e) => this._tapBar(e));
@@ -1338,9 +1349,9 @@ class IntervalSliderCard extends HTMLElement {
       '--rsc-start': cur,
       '--rsc-target': tgt,
       '--rsc-thumb': tgt,
-      '--rsc-graph-to': color(this._val(c.graph.color_to)) || cur,
-      '--rsc-graph-from': color(this._val(c.graph.color_from)) || '',
-      '--rsc-graph-from-opacity': this._val(c.graph.color_from) ? 1 : 0,
+      '--rsc-graph-from': color(this._val(c.graph.color_from) || GRAPH_DEFAULTS.color_from),
+      '--rsc-graph-to': color(this._val(c.graph.color_to) || GRAPH_DEFAULTS.color_to),
+      '--rsc-label-opacity': `${percent(c.graph.label_opacity, GRAPH_DEFAULTS.label_opacity)}%`,
     }).forEach(([k, v]) => this._card.style.setProperty(k, v));
     for (const b of [...this._points, ...this._intervals]) {
       b.line = color(this._val(b.lineColor));
@@ -1550,8 +1561,8 @@ class IntervalSliderCard extends HTMLElement {
     return limits.length ? Math.min(...limits) : null;
   }
 
-  /** Jedno rozložení při aktuálním stupni zhuštění; drop = kolik nejširších intervalů vynechat. */
-  _arrangeStage(W, drop, { graph, size, uncover, cache = this._sideCache }) {
+  /** Jedno rozložení při aktuálním stupni zhuštění; drop = kolik nejširších intervalů vynechat, sizes = možné výšky grafu. */
+  _arrangeStage(W, drop, graph, sizes, cache = this._sideCache) {
     // výška popisků intervalů se měří u všech (i skrytých), ať vzdálenosti čar nezávisí na tom, co je právě vidět
     const NI = Math.max(10, ...this._intervals.filter((i) => i.rows.length).map((i) => {
       i.node.style.display = '';
@@ -1561,7 +1572,7 @@ class IntervalSliderCard extends HTMLElement {
       return half;
     }));
     const ctx = makeCtx(W, this._values, this._config, this._bar.offsetHeight || 20, NI,
-      { graph, size, uncover, labels: ENUMS.labels.includes(this._config.graph.labels) ? this._config.graph.labels : GRAPH_DEFAULTS.labels });
+      { graph, sizes: graph ? sizes : [0], overlap: this._overlap });
     const collected = this._collect(ctx);
     const measured = collected.points;
     const total = collected.intervals.length;
@@ -1590,8 +1601,8 @@ class IntervalSliderCard extends HTMLElement {
       return { hidden, plan, cost: [lost, ...plan.cost] };
     };
     const all = [...measured, ...intervals];
-    const shape = graph && [uncover, graph.l, graph.r, graph.above * size, graph.below * size,
-      ...(ctx.graph.labels === 'ends' ? graph.cols.flatMap((c) => [c.above * size, c.below * size]) : [])].map(Math.round);
+    const shape = graph && [...sizes, ...[graph.l, graph.r].map(Math.round),
+      ...graph.cols.flatMap((c) => [c.above, c.below].map((part) => Math.round(part * 50)))];
     const key = [W, shape, ...all.map((b) => [b.pos, b.def, Math.round(b.x1), Math.round(b.x2), Math.round(b.w0 ?? b.w), Math.round(b.h)].join(':'))].join('|');
     const variants = [];
     for (const far of [false, true]) {
@@ -1622,8 +1633,10 @@ class IntervalSliderCard extends HTMLElement {
     const budget = fixed ? fixed - this._chrome() : Infinity;
     const graph = this._graphData(W);
     const limit = this._graphLimit();
-    let size = limit ?? GRAPH.AUTO;
-    let uncover = true;
+    let sizes = limit !== null ? [limit] : this._overlap === 'tips' ? GRAPH.AUTO : GRAPH.AUTO.slice(0, 1);
+    // při posouvání úchytu se výška grafu nevybírá znovu, aby karta neposkakovala a posun byl plynulý
+    if (this._drag && sizes.includes(this._graphSize)) sizes = [this._graphSize];
+    let cap = Infinity; // nejvyšší graf, který dovolí pevná výška karty
     // začne se o stupeň níž, než vyšlo minule, ať se nepočítá všechno znovu
     let level = fixed && this._width === W ? Math.max(0, this._fitLevel - 1) : 0;
     let drop = 0;
@@ -1631,32 +1644,32 @@ class IntervalSliderCard extends HTMLElement {
     let result;
     for (;;) {
       for (let i = 1; i <= 5; i++) this._stage.classList.toggle(`fit${i}`, level >= i);
-      result = this._arrangeStage(W, drop, { graph, size, uncover });
+      const allowed = sizes.filter((x) => x <= cap);
+      result = this._arrangeStage(W, drop, graph, allowed.length ? allowed : [cap]);
       if (result.height <= budget + 0.5) break;
-      // na pevnou výšku se nejdřív překryje a zmenší graf, teprve potom se zkracují popisky
-      if (graph && uncover) uncover = false;
-      else if (graph && size > GRAPH.LOW) size = Math.max(GRAPH.LOW, size - Math.ceil(result.height - budget));
+      // na pevnou výšku se nejdřív zmenší graf, teprve potom se zkracují popisky
+      const now = result.plan.size;
+      if (graph && now > GRAPH.LOW) cap = Math.max(GRAPH.LOW, now - Math.ceil(result.height - budget));
       else if (level < 5) level++;
       else if (drop < result.total) drop++;
       else break;
     }
     this._fitLevel = level;
+    let { size } = result.plan;
+    this._graphSize = size;
     if (graph && limit === null) {
-      // bez omezení výšky graf vyplní volné místo mezi popisky i zbytek pevné nebo minimální výšky karty
-      const free = ({ plan }) => Math.max(size, c.graph.labels === 'push' || c.graph.labels === 'ends' ? 0
-        : Math.min(plan.above.free, plan.below.free));
+      // bez omezení výšky graf vyplní zbytek pevné nebo minimální výšky karty a při plném překryvu i místo mezi popisky
       const wanted = fixed ? budget : (Number(c.min_height) || 0) - this._chrome();
       const spare = Math.floor((wanted - result.height) / (graph.above + graph.below));
-      size = free(result);
-      if (spare > 0) {
-        const larger = this._arrangeStage(W, drop, { graph, size: size + spare, uncover, cache: this._spareCache });
-        if (larger.height <= wanted + 0.5) {
-          size += spare;
-          result = larger;
-        } else {
-          result = this._arrangeStage(W, drop, { graph, size, uncover });
-        }
+      // vyšší graf může odsunout i popisky, proto se zkouší postupně menší přírůstky a nakonec původní výška
+      for (const part of spare > 0 ? [1, 0.75, 0.5, 0.25, 0] : []) {
+        const larger = Math.floor(size + part * spare);
+        result = this._arrangeStage(W, drop, graph, [larger], this._spareCache);
+        if (result.height > wanted + 0.5 && part) continue;
+        size = larger;
+        break;
       }
+      if (this._overlap === 'full') size = Math.max(size, Math.min(result.plan.above.free, result.plan.below.free));
     }
     this._drawGraph(result.ctx, result.plan, graph, size);
     this._drawLabels(result.ctx, result.plan);
@@ -1689,13 +1702,15 @@ class IntervalSliderCard extends HTMLElement {
   _line(x1, y1, x2, y2, stroke) {
     const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
     Object.entries({ x1, y1, x2, y2 }).forEach(([k, n]) => l.setAttribute(k, Math.round(n) + 0.5));
+    this._halo.appendChild(l.cloneNode());
     if (stroke) l.style.stroke = stroke;
-    this._svg.appendChild(l);
+    this._lines.appendChild(l);
   }
 
   /** Graf průběhu: kladné hodnoty nad sliderem, záporné pod ním, každá strana má vlastní nulu u hrany slideru. */
   _drawGraph({ barBox }, plan, graph, size) {
-    this._graphSvg.style.opacity = clamp(Number(this._config.graph.opacity ?? GRAPH_DEFAULTS.opacity), 0, 100) / 100;
+    [this._fills, this._curves].forEach((g) => { g.style.opacity = percent(this._config.graph.opacity, GRAPH_DEFAULTS.opacity) / 100; });
+    const curves = [];
     const line = this._config.graph.chart_type === 'line';
     const n = (x) => Number(x.toFixed(1));
     const draw = (side) => {
@@ -1723,20 +1738,23 @@ class IntervalSliderCard extends HTMLElement {
       return runs.map((run) => {
         const d = run.map(([x, part]) => `${n(x)} ${y(part)}`).join('L');
         const [from, to] = [run[0][0], run[run.length - 1][0]].map(n);
-        return `<path class="area" fill="url(#${side})" d="M${from} ${n(zero)}L${d}L${to} ${n(zero)}Z"/><path class="curve" d="M${d}"/>`;
+        curves.push(`<path class="curve" d="M${d}"/>`);
+        return `<path class="area" fill="url(#${side})" d="M${from} ${n(zero)}L${d}L${to} ${n(zero)}Z"/>`;
       }).join('');
     };
     const gradient = (id, y1, y2) => `<linearGradient id="${id}" x1="0" x2="0" y1="${y1}" y2="${y2}"><stop class="from"/>`
       + '<stop class="to" offset="1"/></linearGradient>';
-    this._graphSvg.innerHTML = graph
+    this._fills.innerHTML = graph
       ? `<defs>${gradient('above', 1, 0)}${gradient('below', 0, 1)}</defs>${draw('above')}${draw('below')}` : '';
+    this._curves.innerHTML = curves.join('');
+    this._halo.innerHTML = this._curves.innerHTML.replaceAll(' class="curve"', '');
   }
 
   /** Každý řádek bloku zvlášť vystředí nad kotvou (svislice bodu, střed intervalu), jak to blok dovolí. */
   _centerRows(b, left) {
     const dx = b.mid - (left + b.w / 2);
     for (const ch of b.node.children) {
-      const slack = Math.max(0, (b.node.clientWidth - 6 - ch.offsetWidth) / 2);
+      const slack = Math.max(0, (b.node.clientWidth - ch.offsetWidth) / 2);
       const x = clamp(dx, -slack, slack);
       ch.style.transform = Math.abs(x) > 0.5 ? `translateX(${x}px)` : '';
     }
@@ -1746,7 +1764,7 @@ class IntervalSliderCard extends HTMLElement {
   _drawLabels(ctx, plan) {
     const { barBox, LIFT } = ctx;
     const barTop = plan.above.extent;
-    this._svg.textContent = '';
+    this._lines.textContent = '';
     for (const [name, { lanes, dims }] of [['above', plan.above], ['below', plan.below]]) {
       const dir = name === 'above' ? -1 : 1;
       const toBar = -dir;
@@ -2103,7 +2121,8 @@ const makeSchema = (config, t) => {
       title: t.groups.graph,
       schema: [
         sel('chart_type', choice(t.chart_types)),
-        sel('labels', choice(t.graph_labels)),
+        sel('overlap', choice(t.overlaps)),
+        sel('label_opacity', { number: { mode: 'slider', min: 0, max: 100, step: 5, unit_of_measurement: '%' } }),
         sel('color_from', colors),
         sel('color_to', colors),
         sel('opacity', { number: { mode: 'slider', min: 0, max: 100, step: 5, unit_of_measurement: '%' } }),
@@ -2224,7 +2243,8 @@ class IntervalSliderCardEditor extends HTMLElement {
     }
     this._form.hass = this._hass;
     const data = normalize(this._config);
-    const hideColors = (o, keys) => keys.forEach((k) => { if (o[k] && !isListed(o[k])) delete o[k]; });
+    // undefined, ne delete: místo vlastní barvy se nesmí ukázat (a uložit) výchozí
+    const hideColors = (o, keys) => keys.forEach((k) => { if (o[k] && !isListed(o[k])) o[k] = undefined; });
     hideColors(data, COLOR_KEYS);
     hideColors(data.graph, GRAPH_COLOR_KEYS);
     data.graph = { ...GRAPH_DEFAULTS, ...data.graph };

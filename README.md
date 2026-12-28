@@ -147,10 +147,11 @@ graph:                    # optional
 | Option | Default | Description |
 |---|---|---|
 | `chart_type` | `bar` | `bar` or `line` |
-| `color_from` | card background | Color at the slider |
-| `color_to` | fill color | Color at the end of the bars, and color of the line |
+| `color_from` | `expected` | Color at the slider |
+| `color_to` | `fulfilled` | Color at the end of the bars, and color of the line |
 | `opacity` | 100 | Opacity in % |
-| `labels` | `overlap` | `overlap`: points and intervals may cover the graph, except for the outermost layer above it. `push`: all of them are moved beyond the graph. `ends`: each layer or point is moved only beyond the bars below it |
+| `overlap` | `tips` | How labels may cover the graph. `none`: not at all, they are moved beyond it. `tips`: they may cover the bars, but the end of every single bar stays visible. `full`: the graph is drawn in the background and does not move them |
+| `label_opacity` | 100 | Opacity of the background of all labels in % |
 | `max_height` | free space | Height of the highest bar in px |
 | `max_layers` | free space | The same in single-line label layers. With both set, the lower one applies |
 | `bar_gap` | 2 | Gap between bars in px |
@@ -163,6 +164,7 @@ graph:                    # optional
   `hours_to_show`, the whole period is used.
 - When `current` passed a place more than once, the bar is the average. Positive and negative values are averaged
   separately, and time with a zero value is left out.
+- Lines of points and intervals, and the line of the graph, have a thin outline in the card background color.
 - With a fixed or minimum card height, a graph without a height limit fills the remaining space.
 
 ## Templates

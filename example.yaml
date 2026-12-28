@@ -18,10 +18,11 @@ title: Car charging
 
 # graph:                       # look of the progress graph, shown when a value has intensity: true
 #   chart_type: bar            # bar (default) | line
-#   color_from: amber          # color at the slider, default: card background
-#   color_to: red              # color at the end of the bars, default: slider fill
+#   color_from: amber          # color at the slider, default: expected (part up to the target)
+#   color_to: red              # color at the end of the bars, default: fulfilled (slider fill)
 #   opacity: 80                # in %
-#   labels: overlap            # overlap (default) | push = labels beyond the graph | ends = right beyond the bars
+#   overlap: tips              # tips (default) = end of every bar stays visible | none = labels beyond the graph | full
+#   label_opacity: 60          # opacity of the label background in %
 #   max_height: 60             # px; or max_layers: 2; empty = free space
 #   bar_gap: 2                 # px
 #   hours_to_show: 24          # how far back the start of the progress is searched for

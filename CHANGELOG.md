@@ -6,6 +6,33 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.4.1
+
+### Added
+
+- `label_opacity` in `graph`, in the editor `Label background opacity`: makes the background of all labels translucent.
+
+### Changed
+
+- `overlap` replaces `labels` in `graph`: `none` keeps all labels beyond the graph, `tips` (default) lets them cover the
+  bars as long as the end of every single bar stays visible, and `full` draws the graph in the background without moving
+  them.
+- Labels moved beyond the graph keep a larger distance from it.
+- Every row of a label has its own background instead of one common box, so less of the graph is covered.
+- The gradient of the graph starts with the color of the part up to the target instead of the card background. The
+  editor shows both default colors.
+- Lines of points, intervals and the graph have a thin outline in the card background color, so that they stay visible
+  over the bars. The outline never covers a neighbouring line.
+- The height of the graph does not change while a handle is being moved.
+
+### Fixed
+
+- Saving in the visual editor no longer drops a custom `line_color` such as `#ff0000`, or a custom color of the graph.
+
+### Update your configuration
+
+- Remove `labels` from `graph` and set `overlap` instead: `none` for `push`, `tips` for `ends`, `full` for `overlap`.
+
 ## 1.4.0
 
 ### Added
