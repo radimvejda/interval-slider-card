@@ -6,6 +6,13 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.13.1
+
+### Changed
+
+- Faster card: finding the places of the labels after a change of a value takes about a third of the time with a progress
+  graph, and dragging a handle about two thirds. Nothing changes in how the card looks or works.
+
 ## 1.13.0
 
 ### Added

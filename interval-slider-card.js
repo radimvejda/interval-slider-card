@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.13.0';
+const VERSION = '1.13.1';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -364,6 +364,8 @@ const intervalName = (i) => `Interval ${i?.from ?? '?'} → ${i?.to ?? '?'}`;
 /** Nálezy z kontroly konfigurace jako text; where = místo v konfiguraci, prázdné = celá karta. */
 const describe = (t, findings) => findings.map(({ where, text, args }) => `${where || t.card}: ${t[text](...args)}`).join('; ');
 
+// stejný text se nezapisuje, prohlížeč by kvůli němu znovu počítal rozměry
+const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 const cssSize = (v) => (isNum(v) ? `${v}px` : v);
 const pickPos = (v, d) => (['above', 'below', 'auto'].includes(v) ? v : d);
 const SVG = 'http://www.w3.org/2000/svg';
@@ -375,9 +377,15 @@ const el = (tag, cls, parent) => {
 };
 /** Číslo ve formátu, který má uživatel v profilu HA; ostatní volby (podle jazyka, bez oddělovačů) použijí jazyk. */
 const NUMBER_LOCALES = { comma_decimal: 'en-US', decimal_comma: 'de', space_comma: 'cs', quote_decimal: 'de-CH', system: undefined };
-const formatNumber = (n, { language, number_format: format } = {}) => n.toLocaleString(
-  format in NUMBER_LOCALES ? NUMBER_LOCALES[format] : language, { maximumFractionDigits: 2, useGrouping: format !== 'none' },
-);
+const numberFormats = new Map(); // vytvoření formátu je pomalé, proto se pamatuje
+const formatNumber = (n, { language, number_format: format } = {}) => {
+  const key = `${format} ${language}`;
+  if (!numberFormats.has(key)) {
+    numberFormats.set(key, new Intl.NumberFormat(format in NUMBER_LOCALES ? NUMBER_LOCALES[format] : language,
+      { maximumFractionDigits: 2, useGrouping: format !== 'none' }));
+  }
+  return numberFormats.get(key).format(n);
+};
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 /** Kraje úseku mezi startem a cílem; entity mohou být nastavené i obráceně, třeba z automatizace. */
 const ordered = ({ start, target }) => (start !== null && target !== null && start > target ? [target, start] : [start, target]);
@@ -954,6 +962,9 @@ const feasible = (ctx, b, x) => {
 // interval může mít jen popisek; popisek ze šablony může být prázdný
 const hasContent = (b) => b.rows.length > 0 || !!(b.captionNode && !b.captionNode.hidden);
 
+/** Interval o leží uvnitř širšího intervalu b. */
+const isInside = (o, b) => o.x1 >= b.x1 - 1 && o.x2 <= b.x2 + 1 && o.x2 - o.x1 < b.x2 - b.x1 - 0.5;
+
 const placeBlock = (ctx, b) => {
   const [lo, hi] = feasible(ctx, b, b.mid);
   b.c = clamp(b.mid - b.w / 2, lo, hi) + b.w / 2;
@@ -993,7 +1004,7 @@ const solveLayout = (items, evaluate, variants, cache, key, keep) => {
   };
   const tried = [];
   if (autos.length <= 10) {
-    const pop = (m) => m.toString(2).split('1').length - 1;
+    const pop = (m) => { let n = 0; for (let x = m; x; x &= x - 1) n++; return n; };
     // při shodě vyhrává výchozí strana a co nejméně přehození (nejdřív se přehazují položky na konci)
     const masks = [...Array(1 << autos.length).keys()].sort((a, b) => pop(a) - pop(b) || b - a);
     masks.forEach((m) => tried.push(run(autos.map((_, i) => (m >> i) & 1), variants[0])));
@@ -1295,7 +1306,6 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
     b.c0 = ideal + b.w / 2;
   });
 
-  const isInside = (o, b) => o.x1 >= b.x1 - 1 && o.x2 <= b.x2 + 1 && o.x2 - o.x1 < b.x2 - b.x1 - 0.5;
   const placedIv = (sd) => intervals.filter((o) => o.mode && o.side === sd);
   const find = (b, sd) => {
     const inner = nest && b.kind === 'span' ? placedIv(sd).filter((o) => isInside(o, b)) : [];
@@ -1401,98 +1411,122 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
   // rozměry pater: N = vzdálenost vodorovných čar od hrany patra, H = celková výška patra.
   // Popisky jsou vždy vystředěné na čáře (nebo nad ní); vyšší popisek si vyžádá delší svislici.
   const { graph, overlap, sizes, layers, cap } = ctx.graph;
-  const layout = (name, size) => {
+  const tips = overlap === 'tips' ? graph?.cols : null;
+  /** Připraví jednu stranu slideru a vrátí funkci, která spočítá její rozměry pro danou výšku grafu. */
+  const prepareSide = (name) => {
     // prázdná vrstva pod určenou vrstvou si drží místo, ostatní prázdné se vynechají
     const kept = Math.max(0, ...intervals.filter((b) => b.layer && b.mode && b.side === name).map((b) => b.layer));
     const lanes = Array.from(lanesBy[name], (l) => l || []).filter((l, n) => l.length || n < kept);
     const side = graph?.[name] || 0;
     const onGraph = (p) => side && p.l < graph.r && p.r > graph.l;
+    const part = (p) => {
+      p.onGraph = onGraph(p);
+      // výšky sloupců, přes které část prvku vede
+      p.cols = tips && p.onGraph ? tips.filter((c) => c[name] && c.l < p.r && c.r > p.l).map((c) => c[name]) : [];
+      p.top = Math.max(0, ...p.cols);
+      return p;
+    };
     // čáry a popisek prvku; low a high = vzdálenost bližší a vzdálenější hrany od linky patra, gap = mezera od konců sloupců pod ním
-    const parts = (b) => {
-      if (b.kind === 'point') return [{ l: b.l, r: b.r, low: -b.h / 2, high: b.h / 2, gap: GRAPH.LINE }];
+    const partsOf = (b) => {
+      if (b.kind === 'point') return [part({ l: b.l, r: b.r, low: -b.h / 2, high: b.h / 2, gap: GRAPH.LINE })];
       const low = b.mode === 'a' ? -b.h / 2 : b.mode === 'far' ? b.off : LIFT;
-      return [{ l: b.x1 - 3, r: b.x2 + 3, low: 0, high: 0, gap: GRAPH.LINE, line: true },
-        { l: b.tl, r: b.tr, low, high: low + b.h, gap: GRAPH.TIP }];
+      return [part({ l: b.x1 - 3, r: b.x2 + 3, low: 0, high: 0, gap: GRAPH.LINE, line: true }),
+        part({ l: b.tl, r: b.tr, low, high: low + b.h, gap: GRAPH.TIP })];
     };
-    // o kolik je potřeba část prvku odsunout od slideru, když leží ve vzdálenosti low až high
-    const conflict = (p, low, high) => {
-      if (overlap !== 'tips' || !onGraph(p)) return 0;
-      const hidden = graph.cols.filter((c) => c[name] && c.l < p.r && c.r > p.l).map((c) => GRAPH.ZERO + c[name] * size)
-        .filter((tip) => tip > low - p.gap + 0.01 && tip < high + (p.line ? 2 * GRAPH.TIP : GRAPH.TIP));
-      return hidden.length ? Math.max(...hidden) + p.gap - low : 0;
-    };
-    // nejmenší vzdálenost linky od hrany patra (aspoň from), při které prvky graf překrývají jen dovoleným způsobem
-    const settle = (items, from, base) => {
-      const all = items.flatMap(parts);
-      for (let up = from; ;) {
-        const more = Math.max(0, ...all.map((p) => conflict(p, base + up + p.low, base + up + p.high)));
-        if (more < 0.01) return up;
-        up += more;
-      }
-    };
-    // plný překryv: graf využije místo až k nejvzdálenějšímu patru, které nad ním leží
-    const outer = lanes.reduce((found, lane, n) => (lane.some((b) => parts(b).some(onGraph)) ? n : found), -1);
-    // bez překryvu: všechny popisky i s čarami se jen odsadí o výšku grafu
-    const offset = overlap === 'none' && side ? GRAPH.ZERO + side * size : 0;
-    let base = GAP + offset;
-    let room = Infinity;
-    const covered = [];
-    const dims = lanes.map((lane, n) => {
-      if (!lane.length) {
-        base += GRAPH.LAYER + LG;
-        return { N: 0, H: GRAPH.LAYER, edge: base - LG - offset };
-      }
-      const hasIv = lane.some((b) => b.kind === 'span');
+    const prepared = lanes.map((lane, n) => {
+      const spans = lane.filter((b) => b.kind === 'span');
       const pts = lane.filter((b) => b.kind === 'point');
-      let N = hasIv ? (n === 0 ? N0 : NI) : 0;
+      let N = spans.length ? (n === 0 ? N0 : NI) : 0;
       // sdílená vrstva: střed popisku bodu leží na úrovni vodorovné čáry intervalu
-      if (hasIv && pts.length) N = Math.max(N, ...pts.map((p) => p.h / 2));
+      if (spans.length && pts.length) N = Math.max(N, ...pts.map((p) => p.h / 2));
       // vysunutý popisek: nad všechny sousední texty v téže vrstvě, které se s ním překrývají vodorovně
       lane.filter((b) => b.mode === 'far').forEach((b) => {
-        const reach = lane.filter((o) => o.kind === 'span' && o.mode !== 'far' && o.tl < b.tr && b.tl < o.tr)
+        const reach = spans.filter((o) => o.mode !== 'far' && o.tl < b.tr && b.tl < o.tr)
           .map((o) => (o.mode === 'a' ? o.h / 2 : LIFT + o.h));
         b.off = Math.max(LIFT, ...reach) + 4;
       });
-      // intervaly patra mají společnou linku, popisek bodu se kvůli grafu posouvá sám
-      if (hasIv) N = settle(lane.filter((b) => b.kind === 'span'), N, base);
-      pts.forEach((p) => { p.up = settle([p], hasIv ? N : p.h / 2, base); });
-      if (n === outer) room = Math.min(...lane.flatMap((b) => parts(b).map((p) => base + (b.up ?? N) + p.low)));
-      const H = Math.max(...lane.map((b) => {
-        if (b.kind === 'point') return b.up + b.h / 2;
-        return b.mode === 'a' ? N + b.h / 2 : N + (b.mode === 'far' ? b.off : LIFT) + b.h; // 'a' na čáře, ostatní nad čárou
-      }));
-      const edge = base + H - offset; // vnější hrana patra
-      if (side) {
-        for (const b of lane) {
-          const text = parts(b).pop();
-          const from = base + (b.up ?? N) + text.low;
-          covered.push({ l: text.l, r: text.r, low: from, high: from + b.h });
-        }
-      }
-      base += H + LG;
-      return { N, H, edge };
+      return { lane, spans, pts, N, parts: new Map(lane.map((b) => [b, partsOf(b)])) };
     });
-    const extent = Math.max(lanes.length ? base - LG + 2 : 8, side && GRAPH.ZERO + side * size + 2);
-    // nejvyšší graf, který se na tuto stranu vejde
-    const free = side ? (Math.min(room - GRAPH.TIP, extent - 2) - GRAPH.ZERO) / side : Infinity;
-    // kde nejblíž u slideru smí končit svislice v místě x, která začíná ve vzdálenosti from: nezasáhne do konce sloupce
-    const stemEnd = (x, from) => Math.max(offset + STEM, ...(overlap === 'tips' && side ? graph.cols : [])
-      .filter((c) => c[name] && c.l - 3 < x && x < c.r + 3)
-      .map((c) => GRAPH.ZERO + c[name] * size).filter((tip) => tip < from).map((tip) => tip + GRAPH.TIP));
-    return { lanes, dims, extent, free, offset, stemEnd, covered };
+    // plný překryv: graf využije místo až k nejvzdálenějšímu patru, které nad ním leží
+    const outer = prepared.reduce((found, { parts }, n) => ([...parts.values()].some((list) => list.some((p) => p.onGraph)) ? n : found), -1);
+
+    const measure = (size) => {
+      // o kolik je potřeba část prvku odsunout od slideru, když leží ve vzdálenosti low až high
+      const conflict = (p, low, high) => {
+        const from = low - p.gap + 0.01;
+        const to = high + (p.line ? 2 * GRAPH.TIP : GRAPH.TIP);
+        let highest = 0;
+        if (GRAPH.ZERO + p.top * size <= from) return 0;
+        for (const col of p.cols) {
+          const tip = GRAPH.ZERO + col * size;
+          if (tip > from && tip < to && tip > highest) highest = tip;
+        }
+        return highest ? highest + p.gap - low : 0;
+      };
+      // nejmenší vzdálenost linky od hrany patra (aspoň from), při které prvky graf překrývají jen dovoleným způsobem
+      const settle = (items, parts, from, base) => {
+        for (let up = from; ;) {
+          let more = 0;
+          for (const b of items) for (const p of parts.get(b)) more = Math.max(more, conflict(p, base + up + p.low, base + up + p.high));
+          if (more < 0.01) return up;
+          up += more;
+        }
+      };
+      // bez překryvu: všechny popisky i s čarami se jen odsadí o výšku grafu
+      const offset = overlap === 'none' && side ? GRAPH.ZERO + side * size : 0;
+      let base = GAP + offset;
+      let room = Infinity;
+      const covered = [];
+      const dims = prepared.map(({ lane, spans, pts, N: least, parts }, n) => {
+        if (!lane.length) {
+          base += GRAPH.LAYER + LG;
+          return { N: 0, H: GRAPH.LAYER, edge: base - LG - offset };
+        }
+        // intervaly patra mají společnou linku, popisek bodu se kvůli grafu posouvá sám
+        const N = spans.length ? settle(spans, parts, least, base) : least;
+        pts.forEach((p) => { p.up = settle([p], parts, spans.length ? N : p.h / 2, base); });
+        if (n === outer) room = Math.min(...lane.flatMap((b) => parts.get(b).map((p) => base + (b.up ?? N) + p.low)));
+        const H = Math.max(...lane.map((b) => {
+          if (b.kind === 'point') return b.up + b.h / 2;
+          return b.mode === 'a' ? N + b.h / 2 : N + (b.mode === 'far' ? b.off : LIFT) + b.h; // 'a' na čáře, ostatní nad čárou
+        }));
+        const edge = base + H - offset; // vnější hrana patra
+        if (side) {
+          for (const b of lane) {
+            const text = parts.get(b).at(-1);
+            const from = base + (b.up ?? N) + text.low;
+            covered.push({ l: text.l, r: text.r, low: from, high: from + b.h });
+          }
+        }
+        base += H + LG;
+        return { N, H, edge };
+      });
+      const extent = Math.max(lanes.length ? base - LG + 2 : 8, side && GRAPH.ZERO + side * size + 2);
+      // nejvyšší graf, který se na tuto stranu vejde
+      const free = side ? (Math.min(room - GRAPH.TIP, extent - 2) - GRAPH.ZERO) / side : Infinity;
+      // kde nejblíž u slideru smí končit svislice v místě x, která začíná ve vzdálenosti from: nezasáhne do konce sloupce
+      const stemEnd = (x, from) => Math.max(offset + STEM, ...(side && tips ? tips : [])
+        .filter((c) => c[name] && c.l - 3 < x && x < c.r + 3)
+        .map((c) => GRAPH.ZERO + c[name] * size).filter((tip) => tip < from).map((tip) => tip + GRAPH.TIP));
+      return { lanes, dims, extent, free, offset, stemEnd, covered };
+    };
+    // strana bez grafu vyjde pro každou výšku grafu stejně
+    let same;
+    return side ? measure : (size) => (same = same || measure(size));
   };
+  const sides = { above: prepareSide('above'), below: prepareSide('below') };
   // vyšší graf je lepší, jen když kvůli němu karta naroste o méně než polovinu rozdílu
-  const price = (size) => layout('above', size).extent + layout('below', size).extent - size / 2;
+  const price = (size) => sides.above(size).extent + sides.below(size).extent - size / 2;
   // výška po vnější hranu daného patra na straně nejvyššího sloupce, jak patra leží bez grafu
   const layered = () => {
-    const { dims } = layout(graph.above >= graph.below ? 'above' : 'below', 0);
+    const { dims } = sides[graph.above >= graph.below ? 'above' : 'below'](0);
     const missing = Math.max(0, layers - dims.length);
     const edge = (missing ? dims[dims.length - 1]?.edge ?? GAP - LG : dims[layers - 1].edge) + missing * (LG + GRAPH.LAYER);
     return Math.min(cap, edge - GRAPH.ZERO + (overlap === 'tips' ? GRAPH.TIP : 0));
   };
   const size = graph && layers ? layered() : sizes.length > 1 ? sizes.map((x) => [price(x), x]).reduce((a, b) => (b[0] < a[0] ? b : a))[1] : sizes[0];
-  const above = layout('above', size);
-  const below = layout('below', size);
+  const above = sides.above(size);
+  const below = sides.below(size);
   // jaký díl plochy grafu zakrývají popisky; při plném překryvu se graf ještě protáhne do volného místa
   const cover = () => {
     const drawn = overlap === 'full' && !layers && cap === Infinity ? Math.max(size, Math.min(above.free, below.free)) : size;
@@ -1554,7 +1588,18 @@ const findLayout = (ctx, measured, intervals, { cache, key, keep, room }) => {
     const over = room ? ['above', 'below'].reduce((sum, side) => sum + Math.max(0, plan[side].extent - room[side].extent), 0) : 0;
     return { hidden, plan, over, cost: [lost, plan.cost + 10 * over], cover: plan.cover, height: room ? over : plan.height };
   };
-  return evaluate(solveLayout(all, evaluate, VARIANTS, cache, key, keep));
+  // varianty se liší jen u úzkých, vnořených nebo pevně umístěných intervalů; stejný výsledek se nepočítá znovu
+  const narrow = intervals.some((b) => !b.fits);
+  const loose = narrow || intervals.some((b) => b.layer);
+  const nested = intervals.some((o) => intervals.some((b) => isInside(o, b)));
+  const known = new Map();
+  const score = ({ far, nest, tight }) => {
+    const variant = { far: far && narrow, nest: nest || !nested, tight: tight && loose };
+    const id = `${VARIANTS.findIndex((v) => v.far === variant.far && v.nest === variant.nest && v.tight === variant.tight)}${all.map((b) => b.side[0]).join('')}`;
+    if (!known.has(id)) known.set(id, evaluate(variant));
+    return known.get(id);
+  };
+  return evaluate(solveLayout(all, score, VARIANTS, cache, key, keep));
 };
 
 /* ---------- výška karty: v pixelech, v sekci dashboardu podle počtu řádků ---------- */
@@ -1938,6 +1983,7 @@ class IntervalSliderCard extends HTMLElement {
     this._ro?.disconnect();
     this._stage = el('div', `stage ${thin ? 'thin' : 'wide'}`, content);
     this._width = 0;
+    this._drawnGraph = '';
     // odspodu: plochy grafu, obrysy čar, spojnice grafu, čáry popisků; popisky a úchyty jsou nad tím vším
     const svg = this._stage.appendChild(document.createElementNS(SVG, 'svg'));
     [this._fills, this._halo, this._curves, this._lines] = ['fills', 'halo', 'curves', 'lines'].map((cls) => {
@@ -2197,17 +2243,17 @@ class IntervalSliderCard extends HTMLElement {
     return this._hass.formatEntityState?.(st) ?? `${st.state} ${st.attributes.unit_of_measurement || ''}`;
   }
 
-  /** Změří blok popisku (text, ikony, šířku a výšku); text a stav entity mohou být i z historie. */
-  _measure(b, format = (cfg) => this._format(cfg), stateOf = (id) => this._hass.states[id]) {
+  /** Vyplní blok popisku (text, ikony) před změřením; text a stav entity mohou být i z historie. */
+  _fill(b, format = (cfg) => this._format(cfg), stateOf = (id) => this._hass.states[id]) {
     b.node.style.display = '';
     b.node.style.maxWidth = '';
     b.maxW = 0;
     b.rows.forEach((r) => {
-      r.value.textContent = format(r.cfg);
+      setText(r.value, format(r.cfg));
       if (r.name) {
         const text = asText(this._val(r.cfg.name)
           ?? this._hass.states[r.cfg.entity]?.attributes.friendly_name);
-        r.name.textContent = text;
+        setText(r.name, text);
         r.name.hidden = !text;
       }
       if (r.icon && r.cfg.entity) {
@@ -2215,9 +2261,15 @@ class IntervalSliderCard extends HTMLElement {
         r.icon.stateObj = stateOf(r.cfg.entity);
       }
     });
-    b.w = b.node.offsetWidth;
-    b.w0 = b.w; // původní šířka (před případným zkrácením)
-    b.h = b.node.offsetHeight;
+  }
+
+  /** Změří vyplněné bloky; čtou se najednou, aby prohlížeč nepřepočítával stránku po každém z nich. */
+  _measure(blocks) {
+    blocks.forEach((b) => {
+      b.w = b.node.offsetWidth;
+      b.w0 = b.w; // původní šířka (před případným zkrácením)
+      b.h = b.node.offsetHeight;
+    });
   }
 
   /** Vybere a změří popisky, které se vůbec zobrazí (skryje prázdné a nulové intervaly). */
@@ -2231,12 +2283,10 @@ class IntervalSliderCard extends HTMLElement {
       i.dropped = false;
       // interval s nulovou šířkou nedává smysl, zcela se skryje
       if (a === null || b === null || !hasContent(i) || Math.abs(ctx.X(a) - ctx.X(b)) < 0.5) return false;
-      this._measure(i);
+      this._fill(i);
       i.x1 = Math.min(ctx.X(a), ctx.X(b));
       i.x2 = Math.max(ctx.X(a), ctx.X(b));
       i.mid = (i.x1 + i.x2) / 2;
-      placeBlock(ctx, i);
-      i.fits = i.w + 8 <= i.x2 - i.x1;
       return true;
     }).sort((a, b) => (a.x2 - a.x1) - (b.x2 - b.x1));
 
@@ -2247,14 +2297,17 @@ class IntervalSliderCard extends HTMLElement {
       const known = p.key === 'min' ? this._bounded.start : p.key === 'max' ? this._bounded.target : v[p.key] !== null;
       const down = this._isDown(this._src[p.key]);
       if (!p.show || !(known || down)) return false;
-      this._measure(p);
+      this._fill(p);
       // nedostupný bod nemá polohu, popisek zůstane na svém konci posuvníku
       const place = { min: v.min, start: v.min, current: v.start ?? v.min, target: v.max, max: v.max }[p.key];
       p.mid = ctx.X(down ? place : v[p.key]);
       p.x1 = p.x2 = p.mid;
-      placeBlock(ctx, p);
       return true;
     }).sort((a, b) => a.mid - b.mid);
+
+    this._measure([...intervals, ...points]);
+    [...intervals, ...points].forEach((b) => placeBlock(ctx, b));
+    intervals.forEach((i) => { i.fits = i.w + 8 <= i.x2 - i.x1; });
     return { intervals, points };
   }
 
@@ -2301,13 +2354,9 @@ class IntervalSliderCard extends HTMLElement {
   /** Jedno rozložení při aktuálním stupni zhuštění; drop = kolik nejširších intervalů vynechat, limits = možné výšky grafu. */
   _arrangeStage(W, drop, graph, limits, cache = this._sideCache, keep = false) {
     // výška popisků intervalů se měří u všech (i skrytých), ať vzdálenosti čar nezávisí na tom, co je právě vidět
-    const NI = Math.max(10, ...this._intervals.filter(hasContent).map((i) => {
-      i.node.style.display = '';
-      i.node.style.maxWidth = '';
-      const half = i.node.offsetHeight / 2;
-      i.node.style.display = 'none';
-      return half;
-    }));
+    const filled = this._intervals.filter(hasContent);
+    filled.forEach(({ node }) => Object.assign(node.style, { display: '', maxWidth: '' }));
+    const NI = Math.max(10, ...filled.map(({ node }) => node.offsetHeight / 2));
     const ctx = makeCtx(W, this._values, this._config, this._bar.offsetHeight || 20, NI,
       { graph, overlap: this._overlap, ...(graph ? limits : { sizes: [0] }) });
     const collected = this._collect(ctx);
@@ -2470,10 +2519,16 @@ class IntervalSliderCard extends HTMLElement {
     };
     const gradient = (id, y1, y2) => `<linearGradient id="${id}" x1="0" x2="0" y1="${y1}" y2="${y2}"><stop class="from"/>`
       + '<stop class="to" offset="1"/></linearGradient>';
-    this._fills.innerHTML = graph
+    const fills = graph
       ? `<defs>${gradient('above', 1, 0)}${gradient('below', 0, 1)}</defs>${draw('above')}${draw('below')}` : '';
-    this._curves.innerHTML = curves.join('');
-    this._halo.innerHTML = this._curves.innerHTML.replaceAll(' class="curve"', '');
+    const lines = curves.join('');
+    // při posouvání úchytu se graf většinou nemění
+    if (this._drawnGraph !== fills + lines) {
+      this._drawnGraph = fills + lines;
+      this._fills.innerHTML = fills;
+      this._curves.innerHTML = lines;
+    }
+    this._halo.innerHTML = lines.replaceAll(' class="curve"', '');
   }
 
   /** Rozměry řádků bloku. */
@@ -2828,15 +2883,16 @@ class IntervalSliderCard extends HTMLElement {
       return !flat(wasAt);
     });
     shown.forEach((b) => {
-      this._measure(b, (cfg) => this._formatPast(cfg, t, col), (id) => {
+      this._fill(b, (cfg) => this._formatPast(cfg, t, col), (id) => {
         const record = this._recordAt(id, t);
         const st = this._hass.states[id];
         return st && record ? { ...st, state: record.s, attributes: { ...st.attributes, ...record.a } } : st;
       });
       if (b.kind === 'point') b.x1 = b.x2 = cx;
       b.mid = (b.x1 + b.x2) / 2;
-      b.fits = b.w + 8 <= b.x2 - b.x1;
     });
+    this._measure(shown);
+    shown.forEach((b) => { b.fits = b.w + 8 <= b.x2 - b.x1; });
     const bar = ['above', 'below'].filter((side) => col[side]).map((side) => {
       const dir = side === 'above' ? -1 : 1;
       const zero = barTop + (dir > 0 ? barBox : 0) + dir * GRAPH.ZERO;
