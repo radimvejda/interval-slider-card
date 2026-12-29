@@ -6,6 +6,26 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.9.0
+
+### Added
+
+- Visual editor: an added hold or double tap action can be removed with a button.
+
+### Changed
+
+- With `short_stems` off, stems lead to the slider again. They are interrupted behind labels and lines of the layers
+  between, and the two stems of an interval no longer have the same length.
+- Visual editor: `use_entity_range` of `current` disables the one of `start` and `target`, and the other way round. A note
+  names the point that blocks it, and an option that is on can always be turned off.
+- Visual editor: the note about the used range also names the point.
+- Visual editor: the labels of `show_icon`, `show_name` and `icon_color` of the card say that they apply to the whole card.
+
+### Fixed
+
+- Moving a handle was slow when the content did not fit in the height of the card. The arrangement of labels is now kept
+  while the handle moves, and it is calculated again after release.
+
 ## 1.8.0
 
 ### Added
