@@ -128,6 +128,10 @@ const STRINGS = {
       min: 'The card can be higher. A minimum keeps neighboring cards from jumping.',
       max: 'The card can be lower. Labels are shortened and hidden to fit.',
     },
+    height_layout: (rows, px) => `The Layout tab sets the height: ${rows} rows (${px} px).`,
+    height_unlock: 'Change it there, or select the height by content there to set it here.',
+    height_bounds: 'The value here only limits the number of rows.',
+    height_rows: (rows, px) => `In this section it is ${rows} rows (${px} px).`,
     height_modes: { fixed: 'Fixed', min: 'Minimum', max: 'Maximum' },
     graph_too_high: (px) => `The graph does not fit in the card height. Next to the labels, ${px} px is left for it.`,
     range_from: (name) => `The range of ${name} is used.`,
@@ -232,6 +236,10 @@ const STRINGS = {
       min: 'Karta může být vyšší. Díky minimu okolní karty neposkakují.',
       max: 'Karta může být nižší. Popisky se zkracují a skrývají, aby se vešly.',
     },
+    height_layout: (rows, px) => `Výšku určuje záložka Rozvržení, počet řádků: ${rows} (${px} px).`,
+    height_unlock: 'Změníte ji tam. Když tam zvolíte výšku podle obsahu, půjde nastavit tady.',
+    height_bounds: 'Hodnota tady jen omezuje počet řádků.',
+    height_rows: (rows, px) => `V sekci tomu odpovídá počet řádků: ${rows} (${px} px).`,
     height_modes: { fixed: 'Pevná', min: 'Minimální', max: 'Maximální' },
     graph_too_high: (px) => `Graf se do výšky karty nevejde. Vedle popisků na něj zbývá ${px} px.`,
     range_from: (name) => `Použije se limit entity ${name}.`,
@@ -1322,6 +1330,40 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
   return { above, below, size, hidden, crossed, cover: graph && overlap !== 'none' ? cover() : 0, height: above.extent + below.extent, cost: [Math.round(above.extent + below.extent - (layers ? 0 : size / 2) + shift + raise + 6 * swaps + 2 * depth)] };
 };
 
+/* ---------- výška karty: v pixelech, v sekci dashboardu podle počtu řádků ---------- */
+const rowSize = () => {
+  const css = getComputedStyle(document.documentElement);
+  const read = (name, fallback) => parseFloat(css.getPropertyValue(name)) || fallback;
+  return { row: read('--ha-section-grid-row-height', 56), gap: read('--ha-section-grid-row-gap', 8) };
+};
+const rowsToPx = (rows) => {
+  const { row, gap } = rowSize();
+  return rows * (row + gap) - gap;
+};
+/** Počet řádků, které karta podle výšky v pixelech navrhne HA: pevná výška jako výchozí hodnotu, minimum a maximum jako meze. */
+const gridRows = ({ height, min_height: min, max_height: max }) => {
+  const { row, gap } = rowSize();
+  const rows = (px, fn) => Math.max(1, fn((Number(px) + gap) / (row + gap)));
+  if (Number(height)) return { rows: rows(height, Math.round) };
+  const least = Number(min) ? rows(min, Math.ceil) : undefined;
+  const most = Number(max) ? Math.max(least || 1, rows(max, Math.floor)) : undefined;
+  return { ...(least && { min_rows: least }), ...(most && { max_rows: most }) };
+};
+/**
+ * Výška, kterou karta dodrží: height = přesná, limit = nejvyšší možná (0 = podle obsahu). V sekci rozhoduje počet řádků
+ * nastavený v Rozvržení (fromLayout), bez něj řádky odpovídající pevné výšce; „auto“ v Rozvržení nechá platit pixely.
+ */
+const heightOf = (c, section) => {
+  const own = gridRows(c);
+  const set = c.grid_options?.rows;
+  const rows = section ? set ?? own.rows : undefined;
+  if (typeof rows === 'number') {
+    const n = clamp(rows, own.min_rows ?? 1, own.max_rows ?? Infinity);
+    return { height: rowsToPx(n), limit: rowsToPx(n), rows: n, fromLayout: typeof set === 'number' };
+  }
+  return { height: Number(c.height) || 0, limit: Number(c.height) || Number(c.max_height) || 0 };
+};
+
 // náhled karty hlásí editoru, na jakou výšku musel zmenšit graf (null = vešel se); kolik místa zbude, záleží na popiscích
 const previews = new EventTarget();
 
@@ -1595,7 +1637,15 @@ class IntervalSliderCard extends HTMLElement {
 
   // Masonry rozkládá karty podle této výšky (1 = 50 px)
   getCardSize() { return Math.max(1, Math.ceil((this.offsetHeight || 200) / 50)); }
-  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+  getGridOptions() { return { columns: 12, min_columns: 6, ...gridRows(this._config || {}) }; }
+
+  // „grid“ = karta je v sekci
+  get layout() { return this._place; }
+
+  set layout(place) {
+    this._place = place;
+    this._layout();
+  }
 
   _build() {
     const c = this._config;
@@ -1631,11 +1681,11 @@ class IntervalSliderCard extends HTMLElement {
     this._alerts = el('div', 'alerts', content);
     this._alertKey = '';
     this._fitLevel = 0;
-    // akce karty platí mimo popisky, posuvník a upozornění
+    // akce karty platí mimo popisky, upozornění a posuvník, kterým jde hýbat
     const cardActions = ACTIONS.some((a) => hasAction(c[a]));
     if (cardActions) this._bindActions(card, c);
-    const shield = (node) => {
-      if (cardActions) ['touchstart', 'touchend', 'touchcancel', 'mousedown', 'click', 'keydown'].forEach((n) => node.addEventListener(n, (e) => e.stopPropagation()));
+    const shield = (node, active = () => true) => {
+      if (cardActions) ['touchstart', 'touchend', 'touchcancel', 'mousedown', 'click', 'keydown'].forEach((n) => node.addEventListener(n, (e) => { if (active()) e.stopPropagation(); }));
       return node;
     };
     shield(this._alerts);
@@ -1651,7 +1701,7 @@ class IntervalSliderCard extends HTMLElement {
       g.setAttribute('class', cls);
       return g;
     });
-    this._bar = shield(el('div', 'bar', this._stage));
+    this._bar = shield(el('div', 'bar', this._stage), () => this._movable().length > 0);
     this._bar.addEventListener('click', (e) => this._tapBar(e));
     const track = el('div', 'track', this._bar);
     this._segTgt = el('div', 'seg tgt', track);
@@ -2065,8 +2115,7 @@ class IntervalSliderCard extends HTMLElement {
     const W = this._stage.clientWidth;
     if (!W) return;
     const c = this._config;
-    const fixed = Number(c.height) || 0;
-    const limit = fixed || Number(c.max_height) || 0;
+    const { height: fixed, limit } = heightOf(c, this._place === 'grid');
     const budget = limit ? limit - this._chrome() : Infinity;
     const graph = this._graphData(W);
     const px = Number(c.graph.max_height) || Infinity;
@@ -2122,7 +2171,8 @@ class IntervalSliderCard extends HTMLElement {
 
   /** Pevná, minimální nebo maximální výška karty. */
   _applyHeight() {
-    const { height, min_height: min, max_height: max } = this._config;
+    const { min_height: min, max_height: max } = this._config;
+    const { height } = heightOf(this._config, this._place === 'grid');
     const px = (v) => (Number(v) ? `${Number(v)}px` : '');
     Object.assign(this._card.style, { height: px(height), maxHeight: height ? '' : px(max) });
     this._stage.style.minHeight = !height && Number(min) ? `${Math.max(0, Number(min) - this._chrome())}px` : '';
@@ -2503,7 +2553,7 @@ const group = (name, title, schema) => only(schema.some((f) => f.visible !== fal
 // pole vedle sebe, v úzkém editoru pod sebou
 const row = (name, schema) => ({ type: 'grid', name, flatten: true, column_min_width: '160px', schema });
 
-const makeSchema = (config, t, states, graphSize) => {
+const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
   const colors = colorSelector(config, t);
   const lineColors = withDefault(colors, config.line_color || CARD_DEFAULTS.line_color);
   const iconColors = withDefault(colors, config.icon_color);
@@ -2668,8 +2718,8 @@ const makeSchema = (config, t, states, graphSize) => {
       sel('short_stems', BOOL),
       sel('layer_gap', { number: { mode: 'box', min: 0, step: 'any' } }),
       row('height_row', [
-        sel('height_value', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
-        sel('height_mode', choice(t.height_modes)),
+        { ...sel('height_value', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }), disabled: heightLocked },
+        { ...sel('height_mode', choice(t.height_modes)), disabled: heightLocked },
       ]),
     ]),
     actions('card_actions_group', t.groups.card_actions, 'none'),
@@ -2678,22 +2728,23 @@ const makeSchema = (config, t, states, graphSize) => {
 /** Výška karty má v editoru jedno pole a druh, v konfiguraci má každý druh vlastní volbu. */
 const HEIGHT_KEYS = { fixed: 'height', max: 'max_height', min: 'min_height' };
 const heightMode = (c) => Object.keys(HEIGHT_KEYS).find((mode) => c[HEIGHT_KEYS[mode]]);
-/** Místo nad posuvníkem a pod ním, které zbude při pevné nebo maximální výšce karty; Infinity = bez omezení. */
-const roomAround = (c) => {
-  const limit = Number(c.height) || Number(c.max_height);
-  if (!limit) return Infinity;
-  const thickness = Number(c.bar_height);
-  let bar = BAR_HEIGHT;
-  if (thickness >= 20 && thickness <= 80) bar = thickness;
-  else if (thickness >= 2 && thickness <= 8) bar = Math.max(16, 3 * thickness);
-  return limit - 32 - (c.title ? 49 : 0) - bar;
-};
-const heightHelp = (c, mode, t) => {
-  const room = roomAround(c);
-  if (room === Infinity) return t.height_help[mode];
-  // kolik jednořádkových vrstev se vejde
-  const gap = Number(c.layer_gap ?? CARD_DEFAULTS.layer_gap);
-  return `${t.height_help[mode]} ${t.height_layers(Math.max(0, Math.floor((room - 2 * GAP + gap) / (GRAPH.LAYER + gap))))}`;
+/** Nápověda pod výškou; section = karta je v sekci. */
+const heightHelp = (c, mode, t, section) => {
+  const { height, limit, rows, fromLayout } = heightOf(c, section);
+  const list = [];
+  if (fromLayout) list.push(t.height_layout(rows, height), mode === 'fixed' ? t.height_unlock : t.height_bounds);
+  else list.push(t.height_help[mode], ...(rows ? [t.height_rows(rows, height)] : []));
+  if (limit) {
+    const thickness = Number(c.bar_height);
+    let bar = BAR_HEIGHT;
+    if (thickness >= 20 && thickness <= 80) bar = thickness;
+    else if (thickness >= 2 && thickness <= 8) bar = Math.max(16, 3 * thickness);
+    const gap = Number(c.layer_gap ?? CARD_DEFAULTS.layer_gap);
+    const room = limit - 32 - (c.title ? 49 : 0) - bar - 2 * GAP;
+    // kolik jednořádkových vrstev se vejde
+    list.push(t.height_layers(Math.max(0, Math.floor((room + gap) / (GRAPH.LAYER + gap)))));
+  }
+  return list.join(' ');
 };
 const thicknessOk = (t) => (t >= 2 && t <= 8) || (t >= 20 && t <= 80);
 // výchozí hodnoty, které se do konfigurace nezapisují
@@ -2823,9 +2874,10 @@ class IntervalSliderCardEditor extends HTMLElement {
       this._form.addEventListener('focusout', () => this._checkThickness());
       this._form.computeLabel = (s) => (s.name === 'intervals' ? '' : this._t.labels[s.name] || s.title || s.name); // seznam pojmenovává nadpis jeho sekce
       this._form.computeHelper = (s) => {
+        if (s.name === 'height_value') return heightHelp(this._config, this._heightMode, this._t, this._section);
         if (s.help || s.disabled) return s.help;
         if (s.name === 'value') return this._t.value_help.point;
-        return s.name === 'height_value' ? heightHelp(this._config, this._heightMode, this._t) : this._t.helpers[s.name];
+        return this._t.helpers[s.name];
       };
       this._form.addEventListener('value-changed', (e) => {
         e.stopPropagation();
@@ -2874,15 +2926,19 @@ class IntervalSliderCardEditor extends HTMLElement {
     if (data.intervals) {
       data.intervals = sortIntervals(data.intervals).map((i) => ({ ...INTERVAL_DEFAULTS, ...shown(i), layer: String(i.layer ?? 'auto'), entities: entries(i.entities) }));
     }
+    // řádky z Rozvržení přebíjejí pevnou výšku, pole ji proto jen ukazuje; minimum a maximum zůstávají jako meze řádků
+    const sized = heightOf(config, this._section);
+    const locked = !!sized.fromLayout && ['fixed', undefined].includes(heightMode(config));
+    this._heightMode = locked ? 'fixed' : heightMode(config) || this._heightMode || 'min';
+    this._heightLocked = locked;
     // schéma se předá, jen když se změnilo (jazyk, vzorky barev, skryté volby), jinak se formulář nepřekresluje celý
-    const schema = makeSchema(config, this._t, this._hass.states, this._graphSize ?? null);
+    const schema = makeSchema(config, this._t, this._hass.states, { graphSize: this._graphSize ?? null, heightLocked: locked });
     const key = JSON.stringify(schema);
     if (this._schemaKey !== key) {
       this._schemaKey = key;
       this._form.schema = schema;
     }
-    this._heightMode = heightMode(config) || this._heightMode || 'min';
-    this._form.data = { ...CARD_DEFAULTS, ...data, height_mode: this._heightMode, height_value: config[HEIGHT_KEYS[this._heightMode]] };
+    this._form.data = { ...CARD_DEFAULTS, ...data, height_mode: this._heightMode, height_value: locked ? sized.height : config[HEIGHT_KEYS[this._heightMode]] };
     // překlepy se jen ohlásí, do konfigurace se opravy dostanou až s pokynem uživatele
     if (this._fixes.length) {
       this._alert(this._t.editor_fixed(describe(this._t, this._fixes)));
@@ -2908,6 +2964,7 @@ class IntervalSliderCardEditor extends HTMLElement {
     const { height_value: value, height_mode: mode } = config;
     delete config.height_value;
     delete config.height_mode;
+    if (this._heightLocked) return;
     if (value === this._config[HEIGHT_KEYS[this._heightMode]] && mode === this._heightMode) return;
     Object.values(HEIGHT_KEYS).forEach((key) => delete config[key]);
     this._heightMode = mode || 'min';
@@ -2936,6 +2993,14 @@ class IntervalSliderCardEditor extends HTMLElement {
       const next = normalize(config);
       if (next[k].entity !== old[k].entity && controlled(next[k]) && !isKnown(next, bound)) config[k] = { ...config[k], use_entity_range: true };
     }
+  }
+
+  /** Karta je v sekci dashboardu; HA to dává vědět prvku, ve kterém je editor. Bez něj rozhodne nastavení řádků. */
+  get _section() {
+    for (let node = this; node; node = node.parentNode || node.host) {
+      if ('sectionConfig' in node) return !!node.sectionConfig;
+    }
+    return !!this._config.grid_options;
   }
 
   _save(config) {

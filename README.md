@@ -86,11 +86,22 @@ Dragging either handle puts them back in order.
 | `min_height` | | Minimum card height in px; keeps neighbouring cards from jumping |
 | `max_height` | | Maximum card height in px; labels are shortened or hidden to fit |
 | `height` | | Fixed card height in px; labels are shortened or hidden to fit |
-| `tap_action`, `hold_action`, `double_tap_action` | | Actions of the empty card area |
+| `tap_action`, `hold_action`, `double_tap_action` | | Actions of the empty card area, and of the slider when no handle can be moved |
 
 Colors are a Home Assistant color name (also `primary-text` and `secondary-text`), `#hex`, `rgb(...)`, `[r, g, b]`, one of the slider colors
 `fulfilled`, `expected`, `out-of-range`, or `card-background`, which follows the background of the card. The last four
 do not apply to `current_color` and `target_color`.
+
+### Height in sections
+
+In a dashboard with sections the height can also be set as the number of rows in the `Layout` tab of the card editor:
+
+- **Rows are selected there:** the card has exactly this height, and labels are shortened or hidden to fit. `height` is not
+  used, and `min_height` and `max_height` limit the number of rows that can be selected.
+- **Rows are not selected:** `height` is rounded to whole rows. Without it the height follows the content.
+- **Height by content is selected there:** the height in px applies as it is.
+
+Outside sections only the height in px applies.
 
 ## Point options
 

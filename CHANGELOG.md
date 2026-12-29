@@ -12,6 +12,9 @@ versions since the last full release, those of a pre-release the sections since 
 
 - Option `max_height`: the card can be lower, and labels are shortened and hidden so that it is not higher.
 - `use_entity_range` also for `current`, when its entity has a range. Both `min` and `max` are then taken from it.
+- Dashboards with sections: the card fills the number of rows selected in the `Layout` tab, and labels are shortened and
+  hidden to fit. The other way round, `height` sets the default number of rows, and `min_height` and `max_height` limit it.
+  When the rows are selected in `Layout`, the visual editor shows the height disabled with a note.
 - The handles can control `valve`, `humidifier` and `water_heater`.
 - Visual editor: a note names the entity whose range is used, and a warning is shown when the graph does not fit in the
   height of the card.
@@ -26,6 +29,7 @@ versions since the last full release, those of a pre-release the sections since 
   the user.
 - Actions work as in the built-in cards. The hold action runs after release, a circle is shown while holding, and moving
   the finger cancels it.
+- A tap on the slider runs the tap action of the card when no handle can be moved.
 - A handle starts to move after 10 px sideways, and a vertical swipe that begins on it scrolls the page.
 - Visual editor: the card height is one field with a type (fixed, minimum, maximum), and the hold and double tap actions are
   added with a button.
