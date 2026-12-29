@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -2290,12 +2290,13 @@ class IntervalSliderCard extends HTMLElement {
       lanes.forEach((lane, n) => {
         const { N, H } = dims[n];
         const yl = edge + dir * N; // hladina vodorovných čar patra
-        // svislice od y k posuvníku; za popisky a vodorovnými čarami bližších vrstev se přeruší a pokračuje dál
+        // svislice od y k posuvníku; za popisky bližších vrstev se přeruší, u první cizí vodorovné čáry končí
         const stem = (x, y, stroke) => {
           const pos = (at) => toBar * at; // roste směrem k posuvníku
-          const end = pos(near(x, y));
+          const hit = placed.filter((o) => o.l - 1 <= x && x <= o.r + 1);
+          const end = Math.min(pos(near(x, y)), ...hit.filter((o) => o.line).map((o) => pos(o.top) - 3));
           let from = pos(y);
-          const stops = placed.filter((o) => o.l - 1 <= x && x <= o.r + 1)
+          const stops = hit.filter((o) => !o.line)
             .map((o) => [pos(o.top), pos(o.bot)].sort((a, c) => a - c)).sort((a, c) => a[0] - c[0]);
           for (const [a, c] of [...stops, [Infinity, Infinity]]) {
             const to = Math.min(end, a - 3);
@@ -2348,8 +2349,8 @@ class IntervalSliderCard extends HTMLElement {
             level(b.x1, b.x2);
           }
         }
-        // vodorovné čáry intervalů tohoto patra: svislice z vnějších pater se u nich přeruší, kromě společných krajů
-        lane.filter((b) => b.kind === 'span').forEach((b) => rects.push({ l: b.x1 + 1.5, r: b.x2 - 1.5, top: yl, bot: yl }));
+        // vodorovné čáry intervalů tohoto patra: svislice z vnějších pater u nich končí, kromě společných krajů
+        lane.filter((b) => b.kind === 'span').forEach((b) => rects.push({ l: b.x1 + 1.5, r: b.x2 - 1.5, top: yl, line: true }));
         placed.push(...rects);
         edge += dir * (H + ctx.LG);
       });
@@ -2826,62 +2827,64 @@ class WrappedSelector extends HTMLElement {
 rendered(WrappedSelector, ['hass', 'selector', 'value', 'label', 'required', 'disabled', 'context']);
 
 /**
- * Nepovinné akce: pole se přidá tlačítkem a košem zase odebere (ha-form-optional_actions z HA přidané pole odebrat neumí).
- * ha-form vykreslí ha-form-<typ>, pole uvnitř jsou standardní.
+ * Nepovinné akce: tlačítko s nabídkou zbývajících akcí je z HA (ha-form-optional_actions), to ale přidané pole neumí odebrat.
+ * Každá přidaná akce má proto vlastní řádek se standardním polem a košem. ha-form vykreslí ha-form-<typ>.
  */
-const ICON_ADD = 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z';
 const ICON_REMOVE = 'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z';
 class OptionalActions extends HTMLElement {
   _render() {
     if (!this._schema) return;
-    this._rows = this._rows || {};
-    for (const field of this._schema.schema) {
+    if (!this._rows) this._create();
+    const { schema: fields, remove } = this._schema;
+    const update = (form, schema, data) => Object.assign(form, { hass: this._hass, schema, data, disabled: this._disabled,
+      computeLabel: this._computeLabel, computeHelper: this._computeHelper });
+    for (const field of fields) {
       const { name } = field;
       const row = this._rows[name] = this._rows[name] || this._row(name);
-      row.open = row.open || !isEmpty(this._data?.[name]);
-      row.node.style.display = row.open ? 'flex' : 'none';
-      row.add.style.display = row.open ? 'none' : '';
-      const label = this._computeLabel?.(field, this._data) || name;
-      row.add.lastChild.textContent = label;
-      row.remove.label = `${this._schema.remove}: ${label}`;
-      Object.assign(row.form, { hass: this._hass, schema: row.open ? [field] : [], data: this._data, disabled: this._disabled,
-        computeLabel: this._computeLabel, computeHelper: this._computeHelper });
+      if (!isEmpty(this._data?.[name])) this._open.add(name);
+      const open = this._open.has(name);
+      row.node.style.display = open ? 'flex' : 'none';
+      row.remove.label = `${remove}: ${this._computeLabel?.(field, this._data) || name}`;
+      update(row.form, open ? [field] : [], this._data);
     }
+    const rest = fields.filter(({ name }) => !this._open.has(name));
+    update(this._add, rest.length ? [{ name: '', type: 'optional_actions', flatten: true, schema: rest }] : [], {});
+  }
+
+  _create() {
+    this._rows = {};
+    this._open = new Set();
+    this._add = el('ha-form', '', this);
+    // výběr z nabídky otevře vlastní řádek místo pole v prvku HA
+    this._add.addEventListener('wa-select', (e) => {
+      e.stopPropagation();
+      this._open.add(e.detail.item.value);
+      this._render();
+    }, true);
   }
 
   _row(name) {
     const node = el('div', '', this);
-    node.style.cssText = 'gap:var(--ha-space-2,8px);align-items:flex-start;margin-bottom:var(--ha-space-6,24px)';
+    node.style.cssText = 'gap:var(--ha-space-2,8px);margin-bottom:var(--ha-space-6,24px)';
+    this.insertBefore(node, this._add);
     const form = el('ha-form', '', node);
     form.style.flex = '1';
     const remove = el('ha-icon-button', '', node);
     remove.path = ICON_REMOVE;
-    this._adds = this._adds || el('div', '', this);
-    this._adds.style.cssText = 'display:flex;flex-wrap:wrap;gap:var(--ha-space-2,8px)';
-    this.insertBefore(node, this._adds);
-    const add = el('ha-button', '', this._adds);
-    Object.assign(add, { appearance: 'filled', size: 's' });
-    const icon = el('ha-svg-icon', '', add);
-    icon.slot = 'start';
-    icon.path = ICON_ADD;
-    el('span', '', add);
-    const row = { node, form, remove, add, open: false };
-    const change = (value) => this.dispatchEvent(new CustomEvent('value-changed', { detail: { value }, bubbles: true, composed: true }));
+    // v úrovni výběru akce, pod řádkem s jeho popiskem
+    remove.style.cssText = 'align-self:flex-start;margin-top:calc(1lh + var(--ha-space-1,4px))';
+    const change = (value) => this.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { [name]: value } }, bubbles: true, composed: true }));
     form.addEventListener('value-changed', (e) => {
       e.stopPropagation();
-      change({ [name]: e.detail.value[name] });
-    });
-    add.addEventListener('click', () => {
-      row.open = true;
-      this._render();
+      change(e.detail.value[name]);
     });
     remove.addEventListener('click', () => {
-      row.open = false;
+      this._open.delete(name);
       this._data = { ...this._data, [name]: undefined };
       this._render();
-      change({ [name]: undefined });
+      change(undefined);
     });
-    return row;
+    return { node, form, remove };
   }
 }
 rendered(OptionalActions, ['hass', 'schema', 'data', 'disabled', 'computeLabel', 'computeHelper']);

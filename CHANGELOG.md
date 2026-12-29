@@ -6,6 +6,15 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.10.0
+
+### Changed
+
+- With `short_stems` off, a stem ends at the first horizontal line of another interval instead of crossing it. Behind labels
+  it is still only interrupted.
+- Visual editor: hold and double tap actions are added with one button with a menu again, as in the built-in cards. Each
+  added action has a button that removes only that action.
+
 ## 1.9.0
 
 ### Added
