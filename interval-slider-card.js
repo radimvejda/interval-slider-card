@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.12.0';
+const VERSION = '1.12.1';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -905,24 +905,6 @@ const pastEntity = (hass, id, { s: state, a: attributes, t: updated, changed }) 
   };
 };
 
-/** Rozmístí popisky jedné vrstvy vedle sebe co nejblíž jejich středům; když se nevejdou, zkrátí je. */
-const lineUp = (blocks, l, r) => {
-  const gap = 8;
-  const list = [...blocks].sort((a, b) => a.mid - b.mid);
-  const room = r - l - gap * (list.length - 1);
-  const sum = list.reduce((n, b) => n + b.w, 0);
-  if (sum > room) list.forEach((b) => { b.w = Math.floor((b.w * room) / sum); });
-  let edge = l;
-  list.forEach((b) => {
-    b.left = Math.max(edge, b.mid - b.w / 2);
-    edge = b.left + b.w + gap;
-  });
-  edge = r;
-  list.reverse().forEach((b) => {
-    b.left = Math.min(b.left, edge - b.w);
-    edge = b.left - gap;
-  });
-};
 const overlaps = (a, b) => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
 
 /* ---------- rozložení popisků: čistá geometrie bez DOM, aby šlo zkoušet víc variant ---------- */
@@ -1522,7 +1504,7 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
         }
       }
     }
-    return GRAPH.COVER * hidden / area;
+    return GRAPH.COVER * hidden / (area || 1);
   };
   const placed = intervals.filter((b) => b.mode);
   // posun do stran oproti poloze bez kolizí (u intervalů nad čárou a u bodů start, current, target)
@@ -1536,7 +1518,41 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
   // čára určené vrstvy vedená za popiskem bodu, který není na jejím kraji
   const crossed = placed.filter((b) => b.layer === 1)
     .reduce((t, b) => t + points.filter((p) => p.side === b.side && p.mid > b.x1 + 1 && p.mid < b.x2 - 1).length, 0);
-  return { above, below, size, hidden, crossed, cover: graph && overlap !== 'none' ? cover() : 0, height: above.extent + below.extent, cost: [Math.round(above.extent + below.extent - (layers ? 0 : size / 2) + shift + raise + 6 * swaps + 2 * depth)] };
+  return { above, below, size, hidden, crossed, cover: graph && overlap !== 'none' ? cover() : 0, height: above.extent + below.extent, cost: Math.round(above.extent + below.extent - (layers ? 0 : size / 2) + shift + raise + 6 * swaps + 2 * depth) };
+};
+
+const VARIANTS = [false, true].flatMap((far) => [true, false].flatMap((nest) => [false, true].map((tight) => ({ far, nest, tight }))));
+
+/**
+ * Najde a vyhodnotí nejlepší rozložení popisků. Strany všech položek s position: auto se hledají společně. Jedna
+ * kombinace = strany bodů a intervalů; vyhodnotí se kolize bodů a umístění do vrstev a porovná se cena. Body mají jedinou
+ * přednost: jsou vždy v první vrstvě u slideru (na které straně, je jedno).
+ * room = plán, do jehož výšky na obou stranách se má rozložení vejít, over = o kolik pixelů ji přesáhlo.
+ */
+const findLayout = (ctx, measured, intervals, { cache, key, keep, room }) => {
+  const all = [...measured, ...intervals];
+  const evaluate = (variant) => {
+    all.forEach((b) => {
+      b.w = b.w0;
+      b.maxW = 0;
+      placeBlock(ctx, b);
+    });
+    const hidden = resolvePoints(ctx, measured);
+    const points = measured.filter((p) => !hidden.has(p));
+    makeRoom(ctx, points, intervals);
+    points.forEach((p) => {
+      const [l, r] = bounds(p);
+      p.l = l - 2;
+      p.r = r + 2;
+    });
+    const plan = arrange(ctx, points, intervals, variant);
+    // ztráta informace (skrytý nebo zkrácený popisek) má přednost před úpravou rozložení
+    plan.hidden.forEach((i) => hidden.add(i));
+    const lost = hidden.size * 100 + [...points, ...intervals].filter((b) => b.maxW).length + plan.crossed;
+    const over = room ? ['above', 'below'].reduce((sum, side) => sum + Math.max(0, plan[side].extent - room[side].extent), 0) : 0;
+    return { hidden, plan, over, cost: [lost, plan.cost + 10 * over], cover: plan.cover, height: room ? over : plan.height };
+  };
+  return evaluate(solveLayout(all, evaluate, VARIANTS, cache, key, keep));
 };
 
 /* ---------- výška karty: v pixelech, v sekci dashboardu podle počtu řádků ---------- */
@@ -2209,6 +2225,7 @@ class IntervalSliderCard extends HTMLElement {
       const b = v[i.to];
       i.node.style.display = 'none';
       i.mode = null;
+      i.dropped = false;
       // interval s nulovou šířkou nedává smysl, zcela se skryje
       if (a === null || b === null || !hasContent(i) || Math.abs(ctx.X(a) - ctx.X(b)) < 0.5) return false;
       this._measure(i);
@@ -2294,43 +2311,15 @@ class IntervalSliderCard extends HTMLElement {
     const measured = collected.points;
     const total = collected.intervals.length;
     const intervals = collected.intervals.slice(0, total - drop);
-    collected.intervals.slice(total - drop).forEach((i) => { i.node.style.display = 'none'; });
+    collected.intervals.slice(total - drop).forEach((i) => {
+      i.dropped = true;
+      i.node.style.display = 'none';
+    });
 
-    // Strany všech položek s position: auto se hledají společně. Jedna kombinace = strany bodů a intervalů;
-    // vyhodnotí se kolize bodů a umístění do vrstev a porovná se cena. Body mají jedinou přednost:
-    // jsou vždy v první vrstvě u slideru (na které straně, je jedno).
-    const all = [...measured, ...intervals];
-    const evaluate = (variant) => {
-      all.forEach((b) => {
-        b.w = b.w0;
-        b.maxW = 0;
-        placeBlock(ctx, b);
-      });
-      const hidden = resolvePoints(ctx, measured);
-      const points = measured.filter((p) => !hidden.has(p));
-      makeRoom(ctx, points, intervals);
-      points.forEach((p) => {
-        const [l, r] = bounds(p);
-        p.l = l - 2;
-        p.r = r + 2;
-      });
-      const plan = arrange(ctx, points, intervals, variant);
-      // ztráta informace (skrytý nebo zkrácený popisek) má přednost před úpravou rozložení
-      plan.hidden.forEach((i) => hidden.add(i));
-      const lost = hidden.size * 100 + [...points, ...intervals].filter((b) => b.maxW).length + plan.crossed;
-      return { hidden, plan, cost: [lost, ...plan.cost], cover: plan.cover, height: plan.height };
-    };
     const shape = graph && [limits.sizes, limits.layers, limits.cap, ...[graph.l, graph.r].map(Math.round),
       ...graph.cols.flatMap((c) => [c.above, c.below].map((part) => Math.round(part * 50)))];
-    const key = [W, shape, ...all.map((b) => [b.pos, b.def, Math.round(b.x1), Math.round(b.x2), Math.round(b.w0 ?? b.w), Math.round(b.h)].join(':'))].join('|');
-    const variants = [];
-    for (const far of [false, true]) {
-      for (const nest of [true, false]) {
-        for (const tight of [false, true]) variants.push({ far, nest, tight });
-      }
-    }
-    const variant = solveLayout(all, evaluate, variants, cache, key, keep);
-    const { hidden, plan, cost: [lost] } = evaluate(variant);
+    const key = [W, shape, ...[...measured, ...intervals].map((b) => [b.pos, b.def, Math.round(b.x1), Math.round(b.x2), Math.round(b.w0 ?? b.w), Math.round(b.h)].join(':'))].join('|');
+    const { hidden, plan, cost: [lost] } = findLayout(ctx, measured, intervals, { cache, key, keep });
     hidden.forEach((b) => { b.node.style.display = 'none'; });
     return { ctx, plan, total, lost, height: plan.above.extent + ctx.barBox + plan.below.extent };
   }
@@ -2432,15 +2421,13 @@ class IntervalSliderCard extends HTMLElement {
     this._stage.style.minHeight = !height && Number(min) ? `${Math.max(0, Number(min) - this._chrome())}px` : '';
   }
 
-  /** Čára popisku b i s obrysem. */
-  _line(x1, y1, x2, y2, b) {
+  /** Čára popisku b, na kartě i s obrysem. */
+  _line(x1, y1, x2, y2, b, into) {
     const l = document.createElementNS(SVG, 'line');
     Object.entries({ x1, y1, x2, y2 }).forEach(([k, n]) => l.setAttribute(k, Math.round(n) + 0.5));
-    const halo = this._halo.appendChild(l.cloneNode());
+    if (into === this._lines) this._halo.appendChild(l.cloneNode()).owner = b;
     if (b.line) l.style.stroke = b.line;
-    this._lines.appendChild(l);
-    halo.owner = b;
-    l.owner = b;
+    into.appendChild(l).owner = b;
   }
 
   /** Graf průběhu: kladné hodnoty nad sliderem, záporné pod ním, každá strana má vlastní nulu u hrany slideru. */
@@ -2505,11 +2492,11 @@ class IntervalSliderCard extends HTMLElement {
     });
   }
 
-  /** Vykreslí popisky a jejich čáry podle hotového plánu pater. */
-  _drawLabels(ctx, plan) {
+  /** Vykreslí popisky podle hotového plánu pater, jejich čáry do skupiny into; barTop = horní hrana posuvníku. */
+  _drawLabels(ctx, plan, barTop = plan.above.extent, into = this._lines) {
     const { barBox, LIFT } = ctx;
-    const barTop = plan.above.extent;
-    this._lines.textContent = '';
+    const draw = (...args) => this._line(...args, into);
+    into.textContent = '';
     // rozměry řádků se čtou najednou, až mají všechny bloky svou šířku
     const blocks = [plan.above, plan.below].flatMap(({ lanes }) => lanes.flat());
     blocks.forEach((b) => { b.node.style.maxWidth = b.maxW ? `${b.maxW}px` : ''; });
@@ -2534,19 +2521,16 @@ class IntervalSliderCard extends HTMLElement {
             .map((o) => [pos(o.top), pos(o.bot)].sort((a, c) => a - c)).sort((a, c) => a[0] - c[0]);
           for (const [a, c] of [...stops, [Infinity, Infinity]]) {
             const to = Math.min(end, a - 3);
-            if (to - from > 3) this._line(x, toBar * from, x, toBar * to, b);
+            if (to - from > 3) draw(x, toBar * from, x, toBar * to, b);
             from = Math.max(from, c + 3);
           }
         };
         const rects = [];
         for (const b of lane) {
-          // místo ve vrstvě, které převezme popisek s hodnotami z historie; near = kam vedou jeho svislice
-          b.at = { lane, dir, yl, near: ctx.short && n && b.kind === 'span' ? edge : zero + dir * STEM };
           const put = (left, yc) => {
-            b.at.top = yc - b.h / 2;
-            b.node.style.left = `${left}px`;
-            b.node.style.top = `${yc - b.h / 2}px`;
-            rects.push(...this._centerRows(b, left, yc - b.h / 2));
+            b.top = yc - b.h / 2;
+            Object.assign(b.node.style, { left: `${left}px`, top: `${b.top}px` });
+            rects.push(...this._centerRows(b, left, b.top));
           };
           if (b.mode === 'p') {
             // bod: ve vrstvě s intervaly středem na úrovni vodorovné čáry, jinak zarovnaný blízkou hranou
@@ -2554,7 +2538,7 @@ class IntervalSliderCard extends HTMLElement {
             put(b.c - b.w / 2, yc);
             const from = yc - dir * (b.h / 2 + 2);
             const to = near(b.mid, from);
-            if (dir * (from - to) > 0) this._line(b.mid, to, b.mid, from, b);
+            if (dir * (from - to) > 0) draw(b.mid, to, b.mid, from, b);
             continue;
           }
           // za popisky bodů ve stejné vrstvě se čáry nekreslí
@@ -2563,17 +2547,17 @@ class IntervalSliderCard extends HTMLElement {
             let x = from;
             for (const p of [...behind].sort((o, q) => o.l - q.l)) {
               if (p.r <= x || p.l >= to) continue;
-              if (p.l > x) this._line(x, yl, p.l, yl, b);
+              if (p.l > x) draw(x, yl, p.l, yl, b);
               x = p.r;
             }
-            if (x < to) this._line(x, yl, to, yl, b);
+            if (x < to) draw(x, yl, to, yl, b);
           };
           // krátké svislice končí ve vnější vrstvě u hrany svého patra, jinak vedou až k posuvníku
           for (const x of [b.x1, b.x2]) {
             const over = behind.find((p) => p.l < x && x < p.r);
             const from = over ? edge + dir * (over.up - over.h / 2 - 2) : yl;
             if (!ctx.short || n === 0) stem(x, from, b);
-            else if (toBar * (edge - from) > 0) this._line(x, from, x, edge, b);
+            else if (toBar * (edge - from) > 0) draw(x, from, x, edge, b);
           }
           const left = b.c - b.w / 2;
           if (b.mode === 'a') {
@@ -2813,6 +2797,7 @@ class IntervalSliderCard extends HTMLElement {
     past.col = col;
     if (opened) {
       this._stage.classList.add('history');
+      [past.variant] = VARIANTS;
       past.outside = (e) => { if (!e.composedPath().includes(this._stage)) this._hidePast(); };
       document.addEventListener('pointerdown', past.outside);
     }
@@ -2821,23 +2806,23 @@ class IntervalSliderCard extends HTMLElement {
     const cx = (col.l + col.r) / 2;
     const t = (col.from + col.to) / 2;
     const v = this._values;
-    const { X, barBox, WALL_L, WALL_R } = ctx;
+    const { X, barBox } = ctx;
     const barTop = plan.above.extent;
     const height = barTop + barBox + plan.below.extent;
     past.wanted = [];
 
-    // stejná místa jako dnešní popisky; interval, který má nulovou šířku jen teď, dnešní místo nemá
+    // popisky z historie se rozmístí znovu, jako kdyby byla aktuální hodnota v místě sloupce
     const placed = [plan.above, plan.below].flatMap(({ lanes }) => lanes.flat());
     const wasAt = this._graphMode.axis === 'time' && this._src.current?.entity && this._currentAt(t);
     const shown = past.blocks.filter((b) => {
       b.node.style.display = 'none';
-      b.at = placed.includes(b.live) ? b.live.at : null;
-      if (b.kind === 'point') return b.at;
+      if (opened) b.side = b.live.side;
+      if (b.kind === 'point') return placed.includes(b.live);
       const other = v[b.from === 'current' ? b.to : b.from];
-      if (other === null || !hasContent(b)) return false;
+      if (other === null || !hasContent(b) || b.live.dropped) return false;
       const flat = (value) => typeof value === 'number' && Math.abs(X(value) - X(other)) < 0.5;
       [b.x1, b.x2] = [cx, X(other)].sort((p, q) => p - q);
-      return (b.at || flat(v.current)) && !flat(wasAt);
+      return !flat(wasAt);
     });
     shown.forEach((b) => {
       this._measure(b, (cfg) => this._formatPast(cfg, t, col), (id) => {
@@ -2845,44 +2830,41 @@ class IntervalSliderCard extends HTMLElement {
         const st = this._hass.states[id];
         return st && record ? { ...st, state: record.s, attributes: { ...st.attributes, ...record.a } } : st;
       });
-      b.mid = b.kind === 'point' ? cx : (b.x1 + b.x2) / 2;
+      if (b.kind === 'point') b.x1 = b.x2 = cx;
+      b.mid = (b.x1 + b.x2) / 2;
+      b.fits = b.w + 8 <= b.x2 - b.x1;
     });
-    // popisky si vyhýbají jen mezi sebou
-    const lanes = new Map();
-    shown.filter((b) => b.at).forEach((b) => {
-      b.top = b.at.top;
-      lanes.set(b.at.lane, [...(lanes.get(b.at.lane) || []), b]);
-    });
-    lanes.forEach((list) => lineUp(list, WALL_L, WALL_R));
-    const done = [...lanes.values()].flat();
     const bar = ['above', 'below'].filter((side) => col[side]).map((side) => {
       const dir = side === 'above' ? -1 : 1;
       const zero = barTop + (dir > 0 ? barBox : 0) + dir * GRAPH.ZERO;
       return { zero, tip: zero + dir * col[side] * size };
     });
-    shown.filter((b) => !b.at).forEach((b) => {
-      this._placeSpare(b, done, bar.map(({ zero, tip }) => ({ left: col.l, w: col.r - col.l, top: Math.min(zero, tip), h: Math.abs(tip - zero) })));
-      done.push(b);
-    });
-
-    const n = (y) => Math.round(y) + 0.5;
-    const line = (x1, y1, x2, y2, b) => `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}"${b.line ? ` style="stroke:${b.line}"` : ''}/>`;
-    const lines = done.map((b) => {
-      const { yl, near, dir } = b.at;
-      if (b.kind === 'span') return line(b.x1, yl, b.x2, yl, b) + line(b.x1, yl, b.x1, near, b) + line(b.x2, yl, b.x2, near, b);
-      const from = dir < 0 ? b.top + b.h + 2 : b.top - 2;
-      return dir * (from - near) > 0 ? line(cx, from, cx, near, b) : '';
-    });
+    const points = shown.filter((b) => b.kind === 'point');
+    const spans = shown.filter((b) => b.kind === 'span').sort((a, b) => (a.x2 - a.x1) - (b.x2 - b.x1));
+    // na místo, které má karta teď, se popisky vejdou spíš, když neuhýbají celému grafu, ale jen zvýrazněnému sloupci nebo ničemu
+    const ways = [[graph.cols, this._overlap], [[col], 'tips'], [[], 'full']].slice(this._overlap === 'full' ? 1 : 0);
+    const flips = [...points, ...spans].filter((b) => b.pos === 'auto').map((b) => (b.side && b.side !== b.def ? 1 : 0));
+    const layout = ([cols, overlap], keep) => {
+      const next = { ...ctx, graph: { graph: { ...graph, cols }, overlap, sizes: [size], cap: size } };
+      const cache = { flips, variant: past.variant };
+      return { ...findLayout(next, points, spans, { cache, key: '', keep, room: plan }), ctx: next, variant: cache.variant };
+    };
+    // při přejíždění zůstávají popisky na své straně, dokud se tam vejdou; jinak se hledá znovu
+    let found;
+    for (const [way, keep] of [...(opened ? [] : ways.map((w) => [w, true])), ...ways.map((w) => [w, false])]) {
+      const result = layout(way, keep);
+      const fits = !result.over && !(keep && result.cost[0]);
+      if (fits || (!keep && (!found || result.over < found.over))) found = result;
+      if (fits) break;
+    }
+    past.variant = found.variant;
     const marks = bar.map(({ zero, tip }) => (this._config.graph.chart_type === 'line'
       ? `<line class="mark" x1="${cx}" x2="${cx}" y1="${zero}" y2="${tip}"/><circle class="mark" cx="${cx}" cy="${tip}" r="5"/>`
       : `<rect class="mark" x="${col.l - 1}" width="${col.r - col.l + 2}" y="${Math.min(zero, tip)}" height="${Math.abs(tip - zero)}" rx="2"/>`));
-    past.svg.innerHTML = lines.join('') + marks.join('');
-    done.forEach((b) => { b.node.style.maxWidth = b.w < b.w0 ? `${b.w}px` : ''; });
-    done.forEach((b) => {
-      Object.assign(b.node.style, { left: `${b.left}px`, top: `${b.top}px` });
-      this._readRows(b);
-    });
-    done.forEach((b) => this._centerRows(b, b.left, b.top));
+    found.hidden.forEach((b) => { b.node.style.display = 'none'; });
+    const done = shown.filter((b) => !found.hidden.has(b));
+    this._drawLabels(found.ctx, found.plan, barTop, past.svg);
+    past.svg.insertAdjacentHTML('beforeend', marks.join(''));
     past.when.textContent = this._formatRange(col.from, col.to);
     past.when.style.top = `${barTop + barBox / 2}px`;
     const half = past.when.offsetWidth / 2;
@@ -2892,7 +2874,7 @@ class IntervalSliderCard extends HTMLElement {
     // dnešní verze zobrazených popisků zmizí, a s nimi i ty, které by zpod historických jen vykukovaly
     const replaced = new Set(done.map((b) => b.live));
     placed.forEach((b) => {
-      const box = { left: b.node.offsetLeft, w: b.node.offsetWidth, top: b.at.top, h: b.h };
+      const box = { left: b.node.offsetLeft, w: b.node.offsetWidth, top: b.top, h: b.h };
       b.node.classList.toggle('gone', replaced.has(b) || done.some((o) => overlaps(o, box)));
     });
     [...this._lines.children, ...this._halo.children].forEach((l) => l.classList.toggle('gone', replaced.has(l.owner)));
@@ -2909,43 +2891,6 @@ class IntervalSliderCard extends HTMLElement {
     const record = this._recordAt(entity, t);
     const raw = attribute ? record?.a?.[attribute] : record?.s;
     return isNum(raw) ? Number(raw) : null;
-  }
-
-  /** Najde volné místo intervalu, který dnes na kartě není: nejdřív v dnešních vrstvách, nakonec za ostatními popisky. */
-  _placeSpare(b, others, bars) {
-    const { plan, ctx } = this._drawn;
-    const { WALL_L, WALL_R, barBox, LG } = ctx;
-    const barTop = plan.above.extent;
-    const height = barTop + barBox + plan.below.extent;
-    b.w = Math.min(b.w, WALL_R - WALL_L);
-    const wanted = b.mid - b.w / 2;
-    const lefts = [wanted, ...others.flatMap((o) => [o.left + o.w + 8, o.left - b.w - 8])]
-      .map((left) => clamp(left, WALL_L, WALL_R - b.w)).filter((left) => left <= b.x2 && left + b.w >= b.x1)
-      .sort((p, q) => Math.abs(p - wanted) - Math.abs(q - wanted));
-    const first = b.pos === 'auto' ? b.def : b.pos;
-    const spots = [first, first === 'above' ? 'below' : 'above'].flatMap((side) => {
-      const above = side === 'above';
-      const [lo, hi] = above ? [0, barTop - GAP - b.h] : [barTop + barBox + GAP, height - b.h];
-      return [...plan[side].lanes.map((lane) => lane[0]?.at.yl - b.h / 2), above ? lo : hi]
-        .filter((top) => top >= lo && top <= hi).map((top) => ({ side, top }));
-    });
-    const free = (taken) => {
-      for (const { side, top } of spots) {
-        const left = lefts.find((x) => !taken.some((o) => overlaps({ left: x, w: b.w, top, h: b.h }, o)));
-        if (left !== undefined) return { side, top, left };
-      }
-      return null;
-    };
-    const beyond = () => {
-      const above = first === 'above';
-      const same = others.filter((o) => (o.at.dir < 0) === above);
-      const top = above ? Math.min(barTop - GAP, ...same.map((o) => o.top - LG)) - b.h
-        : Math.max(barTop + barBox + GAP, ...same.map((o) => o.top + o.h + LG));
-      return { side: first, top, left: lefts[0] ?? clamp(wanted, WALL_L, WALL_R - b.w) };
-    };
-    const { side, top, left } = free([...others, ...bars]) || free(others) || beyond();
-    const dir = side === 'above' ? -1 : 1;
-    Object.assign(b, { top, left, at: { dir, yl: top + b.h / 2, near: (dir < 0 ? barTop : barTop + barBox) + dir * STEM } });
   }
 
   /** Výška karty, vyplnění lišty a úchyty. */

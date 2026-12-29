@@ -231,6 +231,8 @@ replace the present ones, the time of the bar is shown on the slider and the res
   it had some width at that time. `start` and `target` stay where they are now.
 - The entities must be stored by the recorder. Their history is loaded when the values are shown for the first time.
   Attributes take more data, because Home Assistant sends all attributes of the entity.
+- The labels are placed by the usual rules, including the `position` and `layer` you set, and avoid only each other. The height of
+  the card does not change: when there is not enough room, they cover the graph, and then they may reach over the card edge.
 - `…` means that the value is loading, `–` that it is not known for that time.
 
 **Templates** in the values are calculated by Home Assistant (2025.6 or newer) with the states, attributes and time of that

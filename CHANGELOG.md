@@ -6,6 +6,14 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.12.1
+
+### Changed
+
+- Values from history: the labels are placed by the same rules as the other labels of the card, as if `current` were at the
+  pointed bar, instead of staying in the layers of the present labels. A `layer` set for an interval still applies. While
+  going through the bars, labels stay on their side of the slider as long as they fit there.
+
 ## 1.12.0
 
 ### Added
