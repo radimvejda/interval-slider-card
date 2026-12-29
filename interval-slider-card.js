@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -206,6 +206,14 @@ const STRINGS = {
       point: 'Number or template {{ … }}. With an entity, the template only changes the displayed text.',
       entry: 'Text or template {{ … }} shown instead of the entity value.',
     },
+    past: {
+      supported: 'History supports this template, when the recorder stores its entities and attributes.',
+      imports: 'History may not support this template fully: it uses macros from another file.',
+      missing: (names) => `History does not support: ${names}.`,
+      present: 'This template cannot be calculated for the past.',
+      all_states: 'states without an entity',
+      tip: 'The history shows “–”. For the history, use a template sensor (Settings → Devices & services → Helpers).',
+    },
     helpers: {
       bar_height: 'Also sets the slider shape. 2–8 px: thin slider with a round handle (3× the thickness). 20–80 px: wide slider '
         + 'with a handle at half the height. Empty: wide, from the theme (otherwise 42 px). The thin slider in HA is 4 px.',
@@ -318,6 +326,14 @@ const STRINGS = {
     value_help: {
       point: 'Číslo nebo šablona {{ … }}. U entity šablona mění jen zobrazený text.',
       entry: 'Text nebo šablona {{ … }}, zobrazí se místo hodnoty entity.',
+    },
+    past: {
+      supported: 'Historie tuto šablonu podporuje, pokud HA ukládá historii použitých entit a atributů.',
+      imports: 'Historie nemusí tuto šablonu podporovat celou: používá makra z jiného souboru.',
+      missing: (names) => `Historie nepodporuje: ${names}.`,
+      present: 'Tuto šablonu nejde zpětně spočítat.',
+      all_states: 'states bez určené entity',
+      tip: 'V historii se ukáže „–“. Pro historii použijte šablonový senzor (Nastavení → Zařízení a služby → Pomocníci).',
     },
     helpers: {
       bar_height: 'Určuje i tvar posuvníku. 2–8 px: úzký posuvník s kulatým úchytem (3× tloušťka). 20–80 px: široký posuvník '
@@ -769,56 +785,125 @@ const recordAt = (list, t) => {
   return list[a - 1];
 };
 
-/** Rozdělí argumenty volání od závorky na pozici open; null = závorka není uzavřená. */
-const callArgs = (code, open) => {
-  const args = [''];
-  let depth = 0;
-  for (let i = open; i < code.length; i++) {
-    const ch = code[i];
-    if (')]}'.includes(ch) && !--depth) return { args: args.map((a) => a.trim()).filter(Boolean), end: i + 1 };
-    if (depth === 1 && ch === ',') args.push('');
-    else if (depth) args[args.length - 1] += ch;
-    if ('([{'.includes(ch)) depth++;
-  }
-  return null;
+/*
+ * Funkce, které v šabloně zastoupí ty z HA a berou hodnoty z proměnné past ({ now, entities }). Co v ní chybí, čtou z HA:
+ * podle toho se pozná, že výsledek nepatří do dané chvíle, a zahodí se.
+ */
+const PAST_MACROS = Object.entries({
+  now: ['', '{% do returns(past.now | as_datetime | as_local) %}'],
+  utcnow: ['', '{% do returns(past.now | as_datetime) %}'],
+  states: ['entity_id, rounded=none, with_unit=false', `{% if entity_id not in past.entities %}{% do returns(states(entity_id)) %}{% else %}
+    {%- set e = past.entities[entity_id] %}
+    {%- set short = with_unit if rounded is none else rounded %}
+    {%- set text = ('{:z.' ~ e.precision ~ 'f}').format(e.state | float) if short and e.precision is not none and e.state | is_number else e.state %}
+    {%- do returns(text ~ ' ' ~ e.unit if with_unit and e.unit else text) %}{% endif %}`],
+  has_value: ['entity_id', "{% do returns(past__states(entity_id) not in ['unknown', 'unavailable']) %}"],
+  is_state: ['entity_id, state', '{% do returns(past__states(entity_id) in ([state] if state is string else state)) %}'],
+  state_attr: ['entity_id, name', `{% if name in (past.entities.get(entity_id) or {}).get('attributes', {}) %}
+    {%- do returns(past.entities[entity_id].attributes[name]) %}{% else %}{% do returns(state_attr(entity_id, name)) %}{% endif %}`],
+  is_state_attr: ['entity_id, name, value', '{% do returns(past__state_attr(entity_id, name) == value) %}'],
+  // states.sensor.x a states['sensor.x']
+  object: ['entity_id', `{% if entity_id not in past.entities %}{% do returns(states[entity_id]) %}{% else %}
+    {%- set e = past.entities[entity_id] %}
+    {%- set times = dict(last_changed=e.changed | as_datetime, last_updated=e.updated | as_datetime) if e.changed else {} %}
+    {%- do returns(dict(e.object, state_with_unit=past__states(entity_id, with_unit=true), **times)) %}{% endif %}`],
+  today_at: ["time_str=''", `{% set parts = (time_str or '0:0').split(':') %}
+    {%- do returns(past__now().replace(hour=parts[0] | int, minute=parts[1] | int, second=(parts[2] if parts | length > 2 else 0) | int, microsecond=0)) %}`],
+  // text sestaví HA podle současného času, datum se proto posune o dobu, která od té chvíle uplynula
+  time_since: ['value, precision=1', `{% if value is not datetime %}{% do returns(value) %}{% else %}
+    {%- set date = value if value.tzinfo else value | as_local %}
+    {%- set shift = as_timestamp(utcnow()) - past.now %}
+    {%- do returns(date if past__now() < date else time_since((as_timestamp(date) + shift) | as_datetime, precision)) %}{% endif %}`],
+  time_until: ['value, precision=1', `{% if value is not datetime %}{% do returns(value) %}{% else %}
+    {%- set date = value if value.tzinfo else value | as_local %}
+    {%- set shift = as_timestamp(utcnow()) - past.now + 0.001 %}
+    {%- do returns(date if past__now() > date else time_until((as_timestamp(date) + shift) | as_datetime, precision)) %}{% endif %}`],
+  relative_time: ['value', '{% do returns(past__time_since(value)) %}'],
+}).map(([name, [args, body]]) => `{%- macro macro_past__${name}(${args}${args && ', '}returns=none) %}${body}{% endmacro %}{% set past__${name} = macro_past__${name} | as_function -%}`).join('');
+const PAST_NAMES = 'now|utcnow|states|has_value|is_state|state_attr|is_state_attr|today_at|relative_time|time_since|time_until';
+const inPast = (pattern) => new RegExp(pattern.replace('NAME', `(${PAST_NAMES})`), 'g');
+const PAST_FILTER = inPast('\\|\\s*NAME\\b(\\s*\\(\\s*(?!\\)))?');
+const PAST_TEST = inPast('\\bis(\\s+not)?\\s+NAME\\b(\\s*\\(\\s*(?!\\)))?');
+const PAST_CALL = inPast('(^|[^\\w.])NAME(?=\\s*\\()');
+// funkce, které čtou současnost a zpětně je nahradit nejde: neví se, které entity tehdy do skupiny, oblasti nebo štítku patřily,
+// nebo historie potřebný údaj nemá
+const PRESENT_NAMES = 'expand|closest|distance|state_translated|state_attr_translated|area_entities|device_entities|floor_entities'
+  + '|label_entities|integration_entities|issue|issues|config_entry_attr';
+const PRESENT_CALL = new RegExp(`(?:(?:^|[^\\w.])(${PAST_NAMES}|${PRESENT_NAMES})(?=\\s*\\()|\\|\\s*(${PRESENT_NAMES})\\b)`, 'g');
+const PAST_NAME = new RegExp(`^(['"])(${PAST_NAMES})\\1$`);
+/**
+ * Šablona přepsaná tak, aby počítala s hodnotami z proměnné past (text). missing = funkce, které zpětně spočítat nejdou,
+ * imports = používá makra z jiného souboru, relative = současný čas v ní čtou jen funkce výš, které ho samy převedou.
+ */
+const pastTemplate = (template) => {
+  const missing = new Set();
+  let imports = false;
+  let rest = '';
+  const text = template.split(/({{[^]*?}}|{%[^]*?%}|{#[^]*?#})/).map((part) => {
+    if (!/^{[{%]/.test(part)) return part;
+    const texts = [];
+    const keep = (value) => `\u0001${texts.push(value) - 1}\u0002`;
+    const code = part.replace(/'(?:\\[^]|[^'\\])*'|"(?:\\[^]|[^"\\])*"/g, keep)
+      .replace(/\bstates\.(\w+)\.(\w+)\.attributes(?:\.(\w+)|\[(\u0001\d+\u0002)\])/g, (_, domain, name, key, quoted) => (
+        `past__state_attr(${keep(`'${domain}.${name}'`)}, ${quoted || keep(`'${key}'`)})`))
+      .replace(/\bstates\.(\w+)\.(\w+)/g, (_, domain, name) => `past__object(${keep(`'${domain}.${name}'`)})`)
+      .replace(/\bstates\[([^[\]]+)\]/g, 'past__object($1)')
+      .replace(/\b(map|select|reject)\(\s*\u0001(\d+)\u0002/g, (whole, filter, i) => {
+        const name = PAST_NAME.exec(texts[i])?.[2];
+        return name ? `${filter}(${keep("'apply'")}, past__${name}` : whole;
+      })
+      .replace(PAST_FILTER, (_, name, open) => `| apply(past__${name}${open ? ', ' : ')'}`)
+      .replace(/(\| apply\(past__\w+\))\s*\(\s*\)/g, '$1')
+      .replace(PAST_TEST, (_, not = '', name, open) => `is${not} apply(past__${name}${open ? ', ' : ')'}`)
+      .replace(PAST_CALL, '$1past__$2');
+    for (const m of code.matchAll(PRESENT_CALL)) missing.add(m[1] || m[2]);
+    if (/(^|[^\w.])states\b/.test(code)) missing.add('states');
+    // filtr nebo test předaný jménem, třeba selectattr('entity_id', 'is_state', 'on')
+    for (const m of code.matchAll(/\b(?:map|select|reject|selectattr|rejectattr)\(([^()]*)/g)) {
+      for (const [, i] of m[1].matchAll(/\u0001(\d+)\u0002/g)) {
+        const name = texts[i].slice(1, -1);
+        if (`${PAST_NAMES}|${PRESENT_NAMES}`.split('|').includes(name)) missing.add(name);
+      }
+    }
+    imports = imports || /^{%[-+]?\s*(import|from|include|extends)\b/.test(code);
+    rest += code;
+    return code.replace(/\u0001(\d+)\u0002/g, (_, i) => texts[i]);
+  }).join('');
+  if (/past__object/.test(rest)) for (const [, name] of rest.matchAll(/\.(last_reported|context|name)\b/g)) missing.add(name);
+  const relative = !imports && /past__(relative_time|time_since|time_until)\b/.test(rest)
+    && !/(^|[^\w.])(now|utcnow|today_at|relative_time|time_since|time_until)\b/.test(rest);
+  return { text: PAST_MACROS + text, missing: [...missing], imports, relative };
 };
-// místo stavů, atributů a času z HA hodnoty z proměnné past; co v ní chybí, čte šablona z HA a výsledek se pak zahodí
-const PAST_STATE = (id, use = (x) => x, live = `states(${id})`) => `(${use(`past.states[${id}]`)} if ${id} in past.states else ${live})`;
-const PAST_ATTRIBUTE = (id, name, use, live) => `(${use(`past.attributes[${id}][${name}]`)} if ${id} in past.attributes and ${name} in past.attributes[${id}] else ${live})`;
-const PAST_CALLS = {
-  now: () => '(past.now | as_datetime | as_local)',
-  utcnow: () => '(past.now | as_datetime)',
-  states: (id) => PAST_STATE(id),
-  has_value: (id) => PAST_STATE(id, (x) => `(${x} not in ['unknown', 'unavailable'])`, `has_value(${id})`),
-  is_state: (id, value) => PAST_STATE(id, (x) => `(${x} in ([${value}] if (${value}) is string else (${value})))`, `is_state(${id}, ${value})`),
-  state_attr: (id, name) => PAST_ATTRIBUTE(id, name, (x) => x, `state_attr(${id}, ${name})`),
-  is_state_attr: (id, name, value) => PAST_ATTRIBUTE(id, name, (x) => `(${x} == (${value}))`, `is_state_attr(${id}, ${name}, ${value})`),
+
+/** Jeden výsledek šablony z HA: { result, listeners } nebo { error }. S past se počítá zpětně. */
+const renderOnce = (hass, template, past) => new Promise((resolve) => {
+  const done = (msg) => {
+    resolve(msg);
+    sub.then((off) => off()).catch(() => { /* odběr nevznikl nebo je spojení zavřené */ });
+  };
+  const sub = hass.connection.subscribeMessage((msg) => { if (!('error' in msg) || msg.level === 'ERROR') done(msg); },
+    { type: 'render_template', template, variables: { user: hass.user?.name, past }, strict: true, report_errors: true });
+  sub.catch((e) => done({ error: e.message }));
+});
+/** Zpětný výsledek platí, jen když šablona nesáhla na žádný současný stav ani čas. */
+const isPast = ({ error, listeners: l }, relative) => error === undefined
+  && !(l.all || (l.time && !relative) || l.domains.length || l.entities.length);
+
+/** Entity, na kterých záleží výsledek šablony: ty, které HA sleduje (tracked), a ty, které jsou v ní napsané. */
+const templateIds = (hass, template, tracked = []) => (
+  [...new Set([...tracked, ...(template.match(/\b[a-z_]+\.\w+/g) || [])])].filter((id) => id in hass.states));
+
+/** Entita pro zpětný výpočet: stav a atributy ze záznamu, jednotka a zaokrouhlení ze současnosti (historie je nemá). */
+const pastEntity = (hass, id, { s: state, a: attributes, t: updated, changed }) => {
+  const now = hass.states[id].attributes;
+  // atributy, které HA do historie neukládá, by v objektu entity chyběly bez upozornění
+  const complete = attributes && Object.keys(now).every((name) => name in attributes);
+  return {
+    state, changed, updated, ...(attributes && { attributes }),
+    unit: now.unit_of_measurement ?? null, precision: hass.entities?.[id]?.display_precision ?? null,
+    object: { entity_id: id, domain: domainOf(id), object_id: id.split('.')[1], state, ...(complete && { attributes }) },
+  };
 };
-const pastCode = (code) => {
-  const call = /\b(now|utcnow|states|has_value|is_state|state_attr|is_state_attr)\s*\(/g;
-  let out = '';
-  let done = 0;
-  for (let m = call.exec(code); m; m = call.exec(code)) {
-    const make = PAST_CALLS[m[1]];
-    const found = callArgs(code, call.lastIndex - 1);
-    // metoda, filtr a test (is is_state) mají jiné argumenty, volání s dalšími argumenty (zaokrouhlení, jednotka) neumí nahradit
-    if (!found || found.args.length !== make.length || /(\.|\||\bis|\bis\s+not)\s*$/.test(code.slice(0, m.index))) continue;
-    out += code.slice(done, m.index) + make(...found.args.map(pastCode));
-    done = found.end;
-    call.lastIndex = done;
-  }
-  return out + code.slice(done);
-};
-/** Šablona přepsaná tak, aby počítala s hodnotami z proměnné past ({ now, states, attributes }). */
-const pastTemplate = (template) => template.split(/({{[^]*?}}|{%[^]*?%}|{#[^]*?#})/).map((part) => {
-  if (!/^{[{%]/.test(part)) return part;
-  const texts = [];
-  const keep = (text) => `\u0001${texts.push(text) - 1}\u0002`;
-  const code = part.replace(/'(?:\\[^]|[^'\\])*'|"(?:\\[^]|[^"\\])*"/g, keep)
-    .replace(/\bstates\.(\w+)\.(\w+)\.state\b(?!\s*\()/g, (_, domain, name) => `states(${keep(`'${domain}.${name}'`)})`)
-    .replace(/\bstates\.(\w+)\.(\w+)\.attributes\.(\w+)/g, (_, domain, name, key) => `state_attr(${keep(`'${domain}.${name}'`)}, ${keep(`'${key}'`)})`);
-  return pastCode(code).replace(/\u0001(\d+)\u0002/g, (_, i) => texts[i]);
-}).join('');
 
 /** Rozmístí popisky jedné vrstvy vedle sebe co nejblíž jejich středům; když se nevejdou, zkrátí je. */
 const lineUp = (blocks, l, r) => {
@@ -1650,13 +1735,18 @@ class IntervalSliderCard extends HTMLElement {
   /** Odebírá historii entit od času since(); add dostane funkci, která vrátí nové záznamy entity. Vrátí odhlášení. */
   _streamHistory(ids, attributes, since, add, fail) {
     let active = true;
+    let start;
     const sub = this._hass.connection.subscribeMessage(({ states }) => {
-      if (active) add((id) => (states[id] || []).map(({ lu: t, s, a }) => ({ t, s, a })));
+      // stav platný už na začátku má místo času poslední změny začátek historie
+      if (active) add((id) => (states[id] || []).map(({ lu: t, lc = t, s, a }) => ({ t, s, a, changed: Math.abs(t - start) < 0.01 ? undefined : lc })));
     }, {
       type: 'history/stream',
       entity_ids: [...new Set(ids)],
       // po obnovení spojení se zpráva posílá znovu, okno historie se přitom má počítat od té chvíle
-      get start_time() { return new Date(since() * 1000).toISOString(); },
+      get start_time() {
+        start = since();
+        return new Date(start * 1000).toISOString();
+      },
       minimal_response: !attributes,
       no_attributes: !attributes,
       significant_changes_only: !attributes,
@@ -2591,6 +2681,7 @@ class IntervalSliderCard extends HTMLElement {
     this._pastOff = null;
     this._records = new Map();
     this._pastResults = new Map();
+    this._pastTemplates = new Map();
   }
 
   /** Historie entit z popisků se načte až při prvním zobrazení, od začátku historie grafu. */
@@ -2601,7 +2692,7 @@ class IntervalSliderCard extends HTMLElement {
     const { current } = this._src;
     if (current?.entity) (current.attribute ? full : plain).add(current.entity);
     this._past.blocks.flatMap((b) => b.rows).forEach(({ cfg }) => {
-      if (isTemplate(cfg.value)) this._templateIds(cfg.value).forEach((id) => (/attr/.test(cfg.value) ? full : plain).add(id));
+      if (isTemplate(cfg.value)) this._pastTemplate(cfg.value).ids.forEach((id) => (/attr|last_/.test(cfg.value) ? full : plain).add(id));
       else if (cfg.entity) (cfg.attribute ? full : plain).add(cfg.entity);
     });
     // co už je načtené pro graf, se nenačítá znovu
@@ -2620,10 +2711,11 @@ class IntervalSliderCard extends HTMLElement {
     this._pastOff = [load([...plain].filter((id) => !full.has(id) && !drawn.includes(id)), false), load([...full], true)].filter(Boolean);
   }
 
-  /** Entity, na kterých záleží výsledek šablony: ty, které HA sleduje, a ty, které jsou v ní napsané. */
-  _templateIds(template) {
-    const written = template.match(/\b[a-z_]+\.\w+/g) || [];
-    return [...new Set([...this._results.get(template)?.entities || [], ...written])].filter((id) => id in this._hass.states);
+  /** Šablona připravená pro zpětný výpočet a entity, které k němu potřebuje. */
+  _pastTemplate(template) {
+    if (!this._pastTemplates.has(template)) this._pastTemplates.set(template, pastTemplate(template));
+    const ready = this._pastTemplates.get(template);
+    return { ...ready, ids: ready.missing.length ? [] : templateIds(this._hass, template, this._results.get(template)?.entities) };
   }
 
   /** Záznam entity v čase t; undefined = není, null = historie se teprve načítá. */
@@ -2638,39 +2730,28 @@ class IntervalSliderCard extends HTMLElement {
    * výsledek do té chvíle nepatří a zahodí se. undefined = nejde spočítat, null = teprve se počítá.
    */
   _pastResult(template, t) {
+    const { text, missing, relative, ids } = this._pastTemplate(template);
+    if (missing.length) return undefined;
     const now = Math.round(t);
     const key = `${now} ${template}`;
     if (this._pastResults.has(key)) return this._pastResults.get(key);
-    const records = this._templateIds(template).map((id) => [id, this._recordAt(id, t)]);
+    const records = ids.map((id) => [id, this._recordAt(id, t)]);
     if (records.some(([, record]) => record === null)) return null;
-    const known = records.filter(([, record]) => record);
-    this._past.wanted.push([key, template, {
-      now,
-      states: Object.fromEntries(known.map(([id, { s }]) => [id, s])),
-      attributes: Object.fromEntries(known.filter(([, { a }]) => a).map(([id, { a }]) => [id, a])),
+    // entita, u které není známá doba poslední změny, se šabloně, která ji čte, nepředá
+    const known = records.filter(([, record]) => record && (record.changed || !/last_/.test(template)));
+    this._past.wanted.push([key, text, relative, {
+      now, entities: Object.fromEntries(known.map(([id, record]) => [id, pastEntity(this._hass, id, record)])),
     }]);
     return null;
   }
 
-  _renderPast(key, template, past) {
+  async _renderPast(key, text, relative, past) {
     const results = this._pastResults;
     if (results.has(key)) return;
     results.set(key, null);
-    const done = (value) => {
-      if (results.get(key) !== null) return;
-      results.set(key, value);
-      sub.then((off) => off()).catch(() => { /* odběr nevznikl nebo je spojení zavřené */ });
-      if (results === this._pastResults && this._pastX !== null) this._showPast(this._pastX, true);
-    };
-    const sub = this._hass.connection.subscribeMessage((msg) => {
-      if ('error' in msg) {
-        if (msg.level === 'ERROR') done(undefined);
-        return;
-      }
-      const { all, time, domains, entities } = msg.listeners;
-      done(all || time || domains.length || entities.length ? undefined : msg.result);
-    }, { type: 'render_template', template: pastTemplate(template), variables: { user: this._hass.user?.name, past }, strict: true, report_errors: true });
-    sub.catch(() => done(undefined));
+    const msg = await renderOnce(this._hass, text, past);
+    results.set(key, isPast(msg, relative) ? msg.result : undefined);
+    if (results === this._pastResults && this._pastX !== null) this._showPast(this._pastX, true);
   }
 
   /** Text řádku v čase t: „–“ = hodnota z té doby není známá, „…“ = teprve se načítá. */
@@ -3090,12 +3171,16 @@ const actionFields = (tap) => ({ tap_action: action(tap), hold_action: action('n
 const META_ATTRIBUTES = ['friendly_name', 'icon', 'entity_picture', 'unit_of_measurement', 'device_class', 'state_class',
   'supported_features', 'attribution', 'assumed_state', 'editable', 'id', 'restored', 'hidden'];
 const ATTRIBUTE = { attribute: { hide_attributes: META_ATTRIBUTES } };
+// co pole v okně intervalu potřebují vědět o jeho hranicích
+const INTERVAL_CONTEXT = { from: { other: 'to' }, to: { other: 'from' }, entities: { from: 'from', to: 'to' } };
 const ATTRIBUTE_CONTEXT = { filter_entity: 'entity' };
 const hasAttributes = (st) => Object.keys(st?.attributes || {}).some((name) => !META_ATTRIBUTES.includes(name));
 const BOOL = { boolean: {} };
 const TEXT = { text: {} };
 const PERCENT = { number: { mode: 'slider', min: 0, max: 100, step: 5, unit_of_measurement: '%' } };
 const MULTILINE = { text: { multiline: true } };
+const TEMPLATE_SELECTOR = 'interval_slider_template';
+const PAST_TEMPLATE = { [TEMPLATE_SELECTOR]: {} };
 
 // volba, která při ostatním nastavení nemá žádný účinek, je v editoru skrytá; ve schématu zůstává, ať ha-form
 // nepřestavuje pole za ní
@@ -3114,16 +3199,19 @@ const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
   const positions = choice(t.positions);
   const layers = { select: { mode: 'dropdown', options: [{ value: 'auto', label: t.positions.auto },
     ...Array.from({ length: LAYERS }, (_, i) => ({ value: `${i + 1}`, label: `${i + 1}` }))] } };
-  const endpoint = (other) => ({ [POINT_SELECTOR]: { options: options(t.points), context: { other } } });
+  const endpoint = [{ [POINT_SELECTOR]: { options: options(t.points) } }, { required: true }];
   // pole v seznamech ha-form nepopisuje přes computeLabel, popisek proto dostanou přímo
   const fields = (names, defs) => Object.fromEntries(Object.entries(defs)
     .map(([key, [selector, extra]]) => [key, { label: names[key] || t.labels[key], selector, ...extra }]));
   const filled = (field) => ({ field, operator: 'exists' });
   const empty = (field) => ({ field, operator: 'not_exists' });
   const iconShown = { field: 'show_icon', operator: 'in', value: flag(config.show_icon, undefined, true) ? ['yes', 'inherit'] : ['yes'] };
-  const items = {
+  const past = !!config.graph.intensity && flag(config.graph.history_popup, undefined, false);
+  const pastSpans = past && flag(config.graph.history_intervals, undefined, false);
+  // history = šablony se počítají i zpětně, u intervalů jen když u aktuální hodnoty začínají nebo končí
+  const items = (history) => ({
     [LIST_SELECTOR]: {
-      actions: t.groups.actions, remove: t.remove,
+      history, actions: t.groups.actions, remove: t.remove,
       multiple: true,
       label_field: 'entity',
       description_field: 'name',
@@ -3142,7 +3230,7 @@ const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
         ...Object.fromEntries(Object.entries(actionFields('more-info')).map(([name, selector]) => [name, [selector]])),
       }),
     },
-  };
+  });
   const actions = (name, title, tap) => group(name, title, actionsSchema(Object.entries(actionFields(tap)).map(([key, selector]) => sel(key, selector)), t.remove));
   const known = (name) => isKnown(config, name);
   const handleOn = (name) => {
@@ -3172,7 +3260,7 @@ const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
       schema: [
         { ...own(sel('entity', { entity: {} })), help: taken ? t.range_from(owner?.attributes.friendly_name || config[rangeOwner(config, name)].entity, t.points[rangeOwner(config, name)]) : handle ? t.controls_help : undefined },
         only(p.entity && (p.attribute || hasAttributes(states[p.entity])), { ...sel('attribute', ATTRIBUTE), context: ATTRIBUTE_CONTEXT }),
-        own(sel('value', MULTILINE)),
+        own(sel('value', past && name === 'current' && main ? PAST_TEMPLATE : MULTILINE)),
         ...(t.range_help[name] ? [only(rangeOffered, { ...sel('use_entity_range', BOOL), disabled: blockers.length > 0 && !takes(name),
           help: blockers.length ? t.range_blocked(blockers.map((k) => t.points[k]).join(', ')) : t.range_help[name] })] : []),
         only(exists, sel('show_value', BOOL)),
@@ -3187,7 +3275,7 @@ const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
         group('style_group', t.groups.style, [only(shown, sel('block_font_size', TEXT)), only(main, sel('color', textColors)),
           only(shown, sel('line_color', lineColors))]),
         actions('actions_group', t.groups.actions, 'more-info'),
-        only(exists, sel('entities', items)),
+        only(exists, sel('entities', items(past && name === 'current'))),
       ],
     };
   };
@@ -3218,14 +3306,14 @@ const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
           label_field: 'from',
           description_field: 'to',
           fields: fields(t.interval_labels, {
-            from: [endpoint('to'), { required: true }],
-            to: [endpoint('from'), { required: true }],
+            from: endpoint,
+            to: endpoint,
             label: [TEXT],
             position: [positions, { default: 'auto' }],
             layer: [layers, { default: 'auto', description: t.helpers.layer }],
             line_color: [lineColors],
             block_font_size: [TEXT],
-            entities: [items],
+            entities: [items(pastSpans)],
           }),
         },
       }),
@@ -3334,10 +3422,10 @@ class WrappedSelector extends HTMLElement {
   _render() {
     if (!this._selector) return;
     this._inner = this._inner || el('ha-selector', '', this);
-    Object.assign(this._inner, { hass: this._hass, label: this._label, required: this._required, disabled: this._disabled, ...this._wrap() });
+    Object.assign(this._inner, { hass: this._hass, label: this._label, required: this._required, disabled: this._disabled, helper: this._helper, ...this._wrap() });
   }
 }
-rendered(WrappedSelector, ['hass', 'selector', 'value', 'label', 'required', 'disabled', 'context']);
+rendered(WrappedSelector, ['hass', 'selector', 'value', 'label', 'helper', 'required', 'disabled', 'context']);
 
 /**
  * Nepovinné akce: tlačítko s nabídkou zbývajících akcí je z HA (ha-form-optional_actions), to ale přidané pole neumí odebrat.
@@ -3429,6 +3517,50 @@ class PointSelector extends WrappedSelector {
   reportValidity() { return !this._required || (!isEmpty(this._value) && this._value !== this._other); }
 }
 
+/** Pole šablony s poznámkou, jestli ji umí spočítat i historie grafu. */
+class TemplateSelector extends WrappedSelector {
+  disconnectedCallback() { clearTimeout(this._timer); }
+
+  _wrap() {
+    if (this._hass && this._checked !== this._value) {
+      this._checked = this._value;
+      clearTimeout(this._timer);
+      this._note(null);
+      if (isTemplate(this._value)) this._timer = setTimeout(() => this._check(this._value), 500);
+    }
+    return { selector: MULTILINE, value: this._value };
+  }
+
+  async _check(template) {
+    const hass = this._hass;
+    const { past: t } = stringsFor(hass.locale?.language);
+    const { text, missing, imports, relative } = pastTemplate(template);
+    if (missing.length) return this._note('warning', `${t.missing(missing.map((name) => (name === 'states' ? t.all_states : name)).join(', '))} ${t.tip}`);
+    // co z textu nejde poznat, ukáže zkušební výpočet: místo hodnot z historie dostane šablona současné
+    const now = await renderOnce(hass, template);
+    let ok = false;
+    if (now.error === undefined) {
+      const entities = templateIds(hass, template, now.listeners.entities).map((id) => {
+        const { state: s, attributes: a, last_updated: updated, last_changed: changed } = hass.states[id];
+        return [id, pastEntity(hass, id, { s, a, t: Date.parse(updated) / 1000, changed: Date.parse(changed) / 1000 })];
+      });
+      ok = isPast(await renderOnce(hass, text, { now: Math.round(Date.now() / 1000), entities: Object.fromEntries(entities) }), relative);
+    }
+    // chybu v samotné šabloně hlásí karta
+    if (template !== this._value || now.error !== undefined) return;
+    if (!ok) this._note('warning', `${t.present} ${t.tip}`);
+    else this._note(imports ? 'info' : 'success', imports ? t.imports : t.supported);
+  }
+
+  _note(type, text) {
+    this._alert = this._alert || el('ha-alert', '', this);
+    this._alert.style.display = type ? 'block' : 'none';
+    this._alert.style.marginTop = 'var(--ha-space-2, 8px)';
+    this._alert.alertType = type || 'info';
+    this._alert.textContent = text || '';
+  }
+}
+
 /** Seznam entit; do okna položky doplní, co seznam HA nepředává: podmínky zobrazení polí, vazby mezi nimi a skupinu akcí. */
 const LIST_SELECTOR = 'interval_slider_list';
 class ListSelector extends WrappedSelector {
@@ -3436,13 +3568,15 @@ class ListSelector extends WrappedSelector {
     super();
     this.addEventListener('show-dialog', ({ detail: { dialogParams: params } }) => {
       if (!params?.schema) return;
-      const { fields, actions, remove } = this._selector[LIST_SELECTOR];
+      const { fields, actions, remove, history } = this._selector[LIST_SELECTOR];
+      const ends = Object.values(this._context || {});
+      const past = history && (!ends.length || (ends.includes('current') && new Set(ends).size > 1));
       const states = Object.values(this._hass.states);
       // atribut se nabízí jen u entit, které nějaký mají
       const withAttributes = { field: 'entity', operator: 'in', value: states.filter(hasAttributes).map((st) => st.entity_id) };
       const visible = { ...Object.fromEntries(Object.entries(fields).map(([name, f]) => [name, f.visible])),
         attribute: [fields.attribute.visible, { condition: 'or', conditions: [withAttributes, { field: 'attribute', operator: 'exists' }] }] };
-      const all = params.schema.map((field) => ({ ...field, context: fields[field.name]?.context, visible: visible[field.name] }));
+      const all = params.schema.map((field) => ({ ...field, ...(past && field.name === 'value' && { selector: PAST_TEMPLATE }), context: fields[field.name]?.context, visible: visible[field.name] }));
       const isAction = (f) => ACTIONS.includes(f.name);
       params.schema = [...all.filter((f) => !isAction(f)), group('actions_group', actions, actionsSchema(all.filter(isAction), remove))];
     });
@@ -3491,6 +3625,11 @@ class IntervalSliderCardEditor extends HTMLElement {
       this._warn.hidden = true;
       this._warn.style.marginBottom = 'var(--ha-space-3, 12px)';
       this._form = el('ha-form', '', this);
+      // okno intervalu: vazby mezi poli seznam HA nepředává
+      this._form.addEventListener('show-dialog', ({ detail: { dialogParams: params } }) => {
+        if (!params?.schema?.some((f) => f.name === 'from')) return;
+        params.schema = params.schema.map((f) => ({ ...f, context: INTERVAL_CONTEXT[f.name] }));
+      });
       this._form.addEventListener('focusout', () => this._checkThickness());
       this._form.computeLabel = (s) => (s.name === 'intervals' ? '' : s.label || this._t.labels[s.name] || s.title || s.name); // seznam pojmenovává nadpis jeho sekce
       this._form.computeHelper = (s) => {
@@ -3648,6 +3787,7 @@ if (!customElements.get('interval-slider-card')) {
   customElements.define('interval-slider-card-editor', IntervalSliderCardEditor);
   customElements.define(`ha-selector-${POINT_SELECTOR}`, PointSelector);
   customElements.define(`ha-selector-${LIST_SELECTOR}`, ListSelector);
+  customElements.define(`ha-selector-${TEMPLATE_SELECTOR}`, TemplateSelector);
   customElements.define(`ha-selector-${NOTICE_SELECTOR}`, NoticeSelector);
   customElements.define(`ha-form-${ACTIONS_TYPE}`, OptionalActions);
   window.customCards = window.customCards || [];

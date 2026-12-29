@@ -233,12 +233,37 @@ replace the present ones, the time of the bar is shown on the slider and the res
   Attributes take more data, because Home Assistant sends all attributes of the entity.
 - `…` means that the value is loading, `–` that it is not known for that time.
 
-**Templates** in the values are calculated by Home Assistant with the states, attributes and time of that moment. This
-works for `states('…')`, `states.sensor.x.state`, `state_attr`, `is_state`, `is_state_attr`, `has_value`, `now()` and
-`utcnow()`, together with any formatting and calculations. A template that also reads anything else from the present shows
-`–` rather than a wrong value: `states` with `rounded` or `with_unit`, functions used as filters or tests
-(`'sensor.x' | states`), `last_changed`, `expand`, loops over all entities, `today_at`, `relative_time`, `time_since` and
-`time_until`. Names, icons and colors from templates stay as they are now.
+**Templates** in the values are calculated by Home Assistant (2025.6 or newer) with the states, attributes and time of that
+moment, together with any formatting and calculations. A template that cannot be calculated this way shows `–` rather than
+a wrong value. Names, icons and colors from templates stay as they are now.
+
+| Works | |
+|---|---|
+| States and attributes | `states('…')` also with `rounded` and `with_unit`, `states.sensor.x.state`, `state_attr`, `is_state`, `is_state_attr`, `has_value` |
+| The same as filters and tests | `'sensor.x' \| states`, `'sensor.x' is is_state('on')`, `['sensor.x', 'sensor.y'] \| map('states')` |
+| Time | `now()`, `utcnow()`, `today_at`, `relative_time`, `time_since`, `time_until`, `last_changed`, `last_updated` |
+
+| Does not work | Why |
+|---|---|
+| `expand`, `area_entities`, `device_entities`, `floor_entities`, `label_entities`, `integration_entities`, loops over `states` or `states.sensor` | It is not known which entities belonged there at that time |
+| `state_translated`, `state_attr_translated`, `closest`, `distance`, `issue`, `issues`, `config_entry_attr` | They only read the present |
+| `last_reported`, `context` and `name` of an entity | They are not in the history |
+| Entities and attributes that the recorder does not store | There is nothing to calculate from |
+| Macros from another file (`import`) that read states or the time | The card does not see inside them |
+
+The unit and the display precision are the present ones. `last_changed` is not known before the first change in the loaded
+history.
+
+With `history_popup` on, the visual editor shows under each of these templates whether the history supports it, or which
+functions it does not support.
+
+**Tip:** for a template that does not work, create a template sensor in Home Assistant: Settings → Devices & services →
+Helpers → Create helper → Template → Sensor. Then use this sensor as the entity in the card. Home Assistant stores its
+result, so its history works with any template. Note that:
+
+- It has history only since it was created, and the recorder keeps it for 10 days by default.
+- A template with `now()` is updated once a minute, unless another entity in it changes sooner.
+- It is one more entity in Home Assistant.
 
 ## Templates
 

@@ -6,6 +6,22 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.12.0
+
+### Added
+
+- Values from history: more templates are calculated for the past. New are `states` with `rounded` and `with_unit`,
+  functions used as filters and tests (`'sensor.x' | states`, `map('states')`), `last_changed`, `last_updated`, `today_at`,
+  `relative_time`, `time_since` and `time_until`. What still does not work, and why, is in the README.
+- Visual editor: with `history_popup` on, a note under a template says whether the history supports it, or which functions
+  it does not support.
+- README: how to use a template sensor for templates that the history does not support.
+
+### Fixed
+
+- Values from history: a template that counts all entities (`states | length`) shows `–` instead of the present number.
+- Visual editor, window of an interval: a point selected in `From` or `To` is no longer offered in the other one.
+
 ## 1.11.0
 
 ### Added
