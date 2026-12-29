@@ -1,3 +1,4 @@
+import { CARD_BACKGROUND } from './colors.js';
 import { INSET } from './constants.js';
 
 export const STYLES = `
@@ -8,6 +9,22 @@ ha-card {
 ha-card {
   box-sizing: border-box;
   overflow: hidden;
+}
+/* bez pozadí: obsah lícuje s okolím, místo kolem něj nechává to, v čem karta je */
+.no-background {
+  --rsc-surface: transparent;
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+}
+.no-background > .card-header {
+  padding-top: 0;
+  padding-inline: 0;
+}
+.no-background > .card-content {
+  padding: 0;
 }
 /* pevná výška: nejdřív se zkracují a mizí názvy a popisky, potom hodnoty a nakonec další řádky;
    wide = popisek intervalu rozšířený do volného místa, named = i s názvy */
@@ -47,6 +64,7 @@ line {
 }
 .from {
   stop-color: var(--rsc-graph-from);
+  stop-opacity: var(--rsc-graph-from-opacity);
 }
 .to {
   stop-color: var(--rsc-graph-to);
@@ -62,7 +80,14 @@ line {
 }
 .halo line,
 .halo path {
-  stroke: var(--ha-card-background, var(--card-background-color, #fff));
+  stroke: ${CARD_BACKGROUND};
+}
+/* bez pozadí se obrysy a místo pod popisky z grafu vyříznou maskou */
+mask .halo > * {
+  stroke: #000;
+}
+.under rect {
+  opacity: var(--rsc-label-opacity);
 }
 .halo line {
   stroke-width: 3;
@@ -114,7 +139,7 @@ line {
   background: color-mix(
     in srgb,
     var(--rsc-target) calc(var(--control-slider-background-opacity, 0.2) * 100%),
-    var(--ha-card-background, var(--card-background-color, #fff))
+    ${CARD_BACKGROUND}
   );
 }
 .block {
@@ -129,7 +154,7 @@ line {
   flex-direction: column;
   align-items: center;
   font-size: var(--rsc-font, var(--ha-font-size-m, 14px));
-  --rsc-bg-text: var(--ha-card-background, var(--card-background-color, #fff));
+  --rsc-bg-text: ${CARD_BACKGROUND};
   text-shadow:
     1px 0 var(--rsc-bg-text),
     -1px 0 var(--rsc-bg-text),
@@ -265,7 +290,7 @@ state-badge.icon {
   opacity: 0;
 }
 .past line {
-  stroke: color-mix(in srgb, var(--rsc-current) 55%, var(--ha-card-background, var(--card-background-color, #fff)));
+  stroke: color-mix(in srgb, var(--rsc-current) 55%, ${CARD_BACKGROUND});
 }
 .past .mark {
   fill: var(--rsc-graph-to);
@@ -276,7 +301,7 @@ state-badge.icon {
   stroke-width: 2;
 }
 .past circle.mark {
-  stroke: var(--ha-card-background, var(--card-background-color, #fff));
+  stroke: ${CARD_BACKGROUND};
   stroke-width: 2;
 }
 .when {

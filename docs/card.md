@@ -21,6 +21,7 @@
 | `icon_color` | | Color of icons, used instead of the color by state. As in Home Assistant, it colors active entities only |
 | `state_color` | true | Color icons by entity state |
 | `theme` | | Theme for this card only |
+| `no_background` | false | Card without background, border and padding, for example in a pop-up or inside another card. See [No frame](#no-frame) |
 | `min_height` | | Minimum card height in px; keeps neighbouring cards from jumping |
 | `max_height` | | Maximum card height in px; labels are shortened or hidden to fit |
 | `height` | | Fixed card height in px; labels are shortened or hidden to fit |
@@ -38,6 +39,24 @@ the slider is wide, with the thickness from the theme. The picture shows `bar_he
 Colors are a Home Assistant color name (also `primary-text` and `secondary-text`), `#hex`, `rgb(...)`, `[r, g, b]`, one of the slider colors
 `fulfilled`, `expected`, `out-of-range`, or `card-background`, which follows the background of the card. The last four
 do not apply to `current_color` and `target_color`.
+
+## No frame
+
+`no_background: true` removes the background, border and outer padding of the card, so its content lines up with the
+surroundings. Use it in a pop-up, or as a row of the Entities card:
+
+```yaml
+type: entities
+entities:
+  - type: custom:interval-slider-card
+    no_background: true
+    current: sensor.ev_soc
+    target: input_number.ev_charge_limit
+    max: 100
+  - number.ev_charging_current
+```
+
+The padding of the pop-up itself stays, a card cannot change it. The color `card-background` is transparent.
 
 ## Height
 

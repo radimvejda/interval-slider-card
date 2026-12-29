@@ -39,14 +39,19 @@ export const paint = (card) => {
     'var(--state-unavailable-color, var(--disabled-color))';
   const cur = down || ownColor(value(c.current_color)) || SLIDER_FILL;
   const tgt = down || ownColor(value(c.target_color)) || cur;
+  const graphFrom = value(c.graph.color_from) || GRAPH_DEFAULTS.color_from;
+  // bez pozadí graf u posuvníku zprůhlední místo přechodu do barvy karty
+  const fades = graphFrom === 'card-background' && card.cardNode.classList.contains('no-background');
+  const graphTo = color(value(c.graph.color_to) || GRAPH_DEFAULTS.color_to);
   Object.entries({
     '--rsc-line': color(value(c.line_color)) || SLIDER_COLORS.expected,
     '--rsc-current': cur,
     '--rsc-start': cur,
     '--rsc-target': tgt,
     '--rsc-thumb': tgt,
-    '--rsc-graph-from': color(value(c.graph.color_from) || GRAPH_DEFAULTS.color_from),
-    '--rsc-graph-to': color(value(c.graph.color_to) || GRAPH_DEFAULTS.color_to),
+    '--rsc-graph-from': fades ? graphTo : color(graphFrom),
+    '--rsc-graph-from-opacity': fades ? 0 : 1,
+    '--rsc-graph-to': graphTo,
     '--rsc-history-opacity': `${100 - percent(c.graph.history_transparency, GRAPH_DEFAULTS.history_transparency)}%`,
     // bez grafu zůstává pozadí popisků plné
     '--rsc-label-opacity': `${c.graph.intensity ? 100 - percent(c.graph.label_transparency, GRAPH_DEFAULTS.label_transparency) : 100}%`,

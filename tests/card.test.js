@@ -177,6 +177,32 @@ test('na ose hodnoty se čas neukazuje', async () => {
   assert.equal(await page.locator('.past .when').isVisible(), false);
 });
 
+test('bez pozadí nemá karta odsazení ani podklad v barvě karty a graf ustoupí popiskům', async () => {
+  await show({ ...CHARGING, title: 'Charging', no_background: true, graph: GRAPH });
+  const seen = await page.evaluate(() => {
+    const find = (selector) => window.root.querySelector(selector);
+    const style = (selector) => getComputedStyle(find(selector));
+    return {
+      border: style('ha-card').borderStyle,
+      content: style('.card-content').padding,
+      header: style('.card-header').paddingInline,
+      label: style('.block .row').backgroundColor,
+      rows: [...window.root.querySelectorAll('.block')]
+        .filter((b) => !b.closest('.past'))
+        .flatMap((b) => [...b.children])
+        .filter((r) => r.offsetWidth).length,
+      cuts: window.root.querySelectorAll('#cut-under .under rect').length,
+      bars: window.root.querySelectorAll('.graph .fills > path').length,
+    };
+  });
+  assert.equal(seen.border, 'none');
+  assert.equal(seen.content, '0px');
+  assert.equal(seen.header, '0px');
+  assert.match(seen.label, /\/ 0\)$|, 0\)$/);
+  assert.ok(seen.bars > 0);
+  assert.equal(seen.cuts, seen.rows);
+});
+
 test('editor uloží změnu a nezmění ostatní nastavení', async () => {
   const saved = await page.evaluate(
     async (config) => {

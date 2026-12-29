@@ -7,6 +7,7 @@ title: Car charging
 # show_icon: false             # hide icons
 # show_name: true              # show entity names (can be set per entity)
 # theme: my_theme              # theme for this card only
+# no_background: true          # without background, border and padding, e.g. in a pop-up or inside another card
 # tap_action: { action: navigate, navigation_path: /lovelace/car }  # tap on the empty card area
 # font_size: 14                # default font size of all blocks
 # line_color: expected         # expected (default) | fulfilled | out-of-range = slider colors; or any color

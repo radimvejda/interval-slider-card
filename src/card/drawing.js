@@ -10,12 +10,31 @@ export class Drawing {
   }
 
   /** Vrstvy odspodu: plochy grafu, obrysy čar, spojnice grafu, čáry popisků; popisky a úchyty jsou nad tím vším. */
-  build(stage) {
+  build(stage, bare) {
     const svg = stage.appendChild(document.createElementNS(SVG, 'svg'));
-    for (const layer of ['fills', 'halo', 'curves', 'lines']) {
-      this[layer] = svg.appendChild(document.createElementNS(SVG, 'g'));
-      this[layer].setAttribute('class', layer);
-    }
+    const group = (name, parent) => {
+      const g = parent.appendChild(document.createElementNS(SVG, 'g'));
+      g.setAttribute('class', name);
+      return g;
+    };
+    // bez pozadí není barva, kterou by se graf pod čarami a popisky překryl, proto se z něj jejich místo vyřízne
+    const cut = (name, target) => {
+      const mask = svg.appendChild(document.createElementNS(SVG, 'mask'));
+      mask.id = `cut-${name}`;
+      Object.entries({ maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: '100%', height: '100%' }).forEach(([k, v]) =>
+        mask.setAttribute(k, v),
+      );
+      mask.innerHTML = '<rect width="100%" height="100%" fill="#fff"/>';
+      target?.setAttribute('mask', `url(#${mask.id})`);
+      return group(name, mask);
+    };
+    const graph = bare ? group('graph', svg) : svg;
+    this.fills = group('fills', graph);
+    this.halo = bare ? cut('halo', this.fills) : group('halo', graph);
+    this.curves = group('curves', graph);
+    this.lines = group('lines', svg);
+    this.under = bare ? cut('under', graph) : null;
+    this.underPast = bare ? cut('past-under') : null; // místo pod popisky z historie ve zvýrazněném sloupci
     this.drawnGraph = '';
   }
 
@@ -115,11 +134,22 @@ export class Drawing {
       b.node.style.maxWidth = b.cutWidth ? `${b.cutWidth}px` : '';
     });
     blocks.forEach((b) => this.readRows(b));
-    this.side(ctx, plan.above, -1, barTop, into);
-    this.side(ctx, plan.below, 1, barTop + ctx.barHeight, into);
+    const rows = [
+      ...this.side(ctx, plan.above, -1, barTop, into),
+      ...this.side(ctx, plan.below, 1, barTop + ctx.barHeight, into),
+    ];
+    const under = into === this.lines ? this.under : this.underPast;
+    if (under) {
+      under.innerHTML = rows
+        .map(
+          ({ left, right, top, bottom }) =>
+            `<rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" rx="4"/>`,
+        )
+        .join('');
+    }
   }
 
-  /** Popisky a čáry jedné strany; dir = směr od posuvníku (-1 nahoru, 1 dolů), zero = hrana posuvníku na této straně. */
+  /** Popisky a čáry jedné strany; dir = směr od posuvníku (-1 nahoru, 1 dolů), zero = hrana posuvníku na této straně; vrátí polohu řádků popisků. */
   side(ctx, { lanes, laneSizes, offset, stemEnd }, dir, zero, into) {
     // kam nejblíž k posuvníku smí svislice v místě x, která začíná ve výšce y
     const stemLimit = (x, y) => zero + dir * stemEnd(x, dir * (y - zero));
@@ -162,6 +192,7 @@ export class Drawing {
       placed.push(...rows, ...lines);
       edge += dir * (height + ctx.layerGap);
     });
+    return placed.filter((o) => !o.line);
   }
 
   /** Umístí popisek středem do výšky y; vrátí polohu jeho řádků. */

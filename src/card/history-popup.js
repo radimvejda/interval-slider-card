@@ -406,7 +406,8 @@ export class HistoryPopup {
           ? `<line class="mark" x1="${x}" x2="${x}" y1="${zero}" y2="${tip}"/><circle class="mark" cx="${x}" cy="${tip}" r="5"/>`
           : `<rect class="mark" x="${column.left - 1}" width="${column.right - column.left + 2}" y="${Math.min(zero, tip)}" height="${Math.abs(tip - zero)}" rx="2"/>`;
       });
-    svg.insertAdjacentHTML('beforeend', marks.join(''));
+    const mask = this.card.drawing.underPast ? ' mask="url(#cut-past-under)"' : '';
+    svg.insertAdjacentHTML('beforeend', `<g${mask}>${marks.join('')}</g>`);
     // na ose hodnoty je podstatná hodnota, a tu ukazuje popisek
     when.hidden = this.card.graphMode.axis !== 'time';
     if (when.hidden) return;

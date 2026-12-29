@@ -121,6 +121,7 @@ export const en = {
     icon_color: 'Icon color',
     state_color: 'Color icons by state',
     theme: 'Theme',
+    no_background: 'No frame',
     height_value: 'Card height',
     height_mode: 'Height type',
     intensity: 'Intensity (bar height)',
@@ -167,6 +168,7 @@ export const en = {
     tip: 'The history shows “–”. For the history, use a template sensor (Settings → Devices & services → Helpers).',
   },
   helpers: {
+    no_background: 'Hides the background, border and padding of the card, for example in a pop-up.',
     bar_height:
       'Also sets the slider shape. 2–8 px: thin slider with a round handle (3× the thickness). 20–80 px: wide slider ' +
       'with a handle at half the height. Empty: wide, from the theme (otherwise 42 px). The thin slider in HA is 4 px.',

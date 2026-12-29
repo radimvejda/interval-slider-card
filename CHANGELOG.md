@@ -7,6 +7,19 @@ a pre-release are the sections since the last release of any kind, without the s
 
 ## Unreleased
 
+## 1.16.0
+
+### Since the last full release
+
+- **No frame**: the new option `no_background` removes the background, border and padding of the card, so it uses the whole
+  width of a pop-up or of another card.
+
+### Added
+
+- Option `no_background` (**No frame** in the section *Card appearance* of the editor). The key is the same as in the
+  built-in Clock and Date cards, which keep their padding. Labels, lines and the progress graph have no patches in the color
+  of the card then, so the card fits any background.
+
 ## 1.15.2
 
 ### Since the last full release

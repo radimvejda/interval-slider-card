@@ -33,7 +33,8 @@ const THEME_COLORS = new Set([
 // barvy, které používá sám slider; nabízejí se v editoru vedle standardních barev HA
 export const SLIDER_FILL = 'var(--control-slider-color, var(--state-icon-color, #44739e))';
 
-export const CARD_BACKGROUND = 'var(--ha-card-background, var(--card-background-color, #fff))';
+// --rsc-surface nastavuje jen karta bez pozadí
+export const CARD_BACKGROUND = 'var(--rsc-surface, var(--ha-card-background, var(--card-background-color, #fff)))';
 export const tint = (c) =>
   `color-mix(in srgb, ${c} calc(var(--control-slider-background-opacity, .2) * 100%), ${CARD_BACKGROUND})`;
 

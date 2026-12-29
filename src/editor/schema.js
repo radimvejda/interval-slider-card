@@ -354,6 +354,7 @@ export const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
     },
     group('look_group', t.groups.look, [
       sel('theme', { theme: {} }),
+      sel('no_background', BOOL),
       { ...sel('show_icon', BOOL), label: t.card_labels.show_icon, help: t.card_help },
       { ...sel('icon_color', colors), label: t.card_labels.icon_color },
       only(!config.icon_color, sel('state_color', BOOL)),

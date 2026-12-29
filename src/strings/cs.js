@@ -119,6 +119,7 @@ export const cs = {
     icon_color: 'Barva ikony',
     state_color: 'Barva ikon podle stavu',
     theme: 'Motiv',
+    no_background: 'Bez rámování',
     height_value: 'Výška karty',
     height_mode: 'Druh výšky',
     intensity: 'Intenzita (výška sloupce)',
@@ -164,6 +165,7 @@ export const cs = {
     tip: 'V historii se ukáže „–“. Pro historii použijte šablonový senzor (Nastavení → Zařízení a služby → Pomocníci).',
   },
   helpers: {
+    no_background: 'Skryje pozadí, rámeček i odsazení karty, například v popupu.',
     bar_height:
       'Určuje i tvar posuvníku. 2–8 px: úzký posuvník s kulatým úchytem (3× tloušťka). 20–80 px: široký posuvník ' +
       's úchytem na polovinu výšky. Prázdné: široký podle motivu (jinak 42 px). Úzký posuvník v HA má 4 px.',

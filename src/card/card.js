@@ -173,6 +173,8 @@ export class IntervalSliderCard extends HTMLElement {
     this.cardNode = el('ha-card', '', host);
     this.handles.thinHeight = applyShape(this.cardNode, this.config);
     // nadpis a odsazení obsahu styluje ha-card
+    const bare = flag(this.config.no_background, undefined, false);
+    this.cardNode.classList.toggle('no-background', bare);
     if (title) el('h1', 'card-header', this.cardNode).textContent = title;
     const content = el('div', 'card-content', this.cardNode);
 
@@ -183,7 +185,7 @@ export class IntervalSliderCard extends HTMLElement {
     this.resizeObserver?.disconnect();
     this.stage = el('div', `stage ${this.handles.thinHeight ? 'thin' : 'wide'}`, content);
     this.labels.reset();
-    this.drawing.build(this.stage);
+    this.drawing.build(this.stage, bare);
     const past = !!graph.intensity && flag(graph.history_popup, undefined, false);
     this.popup.hits = past ? { above: el('div', 'hit', this.stage), below: el('div', 'hit', this.stage) } : {};
     this.handles.build(this.stage, shield);

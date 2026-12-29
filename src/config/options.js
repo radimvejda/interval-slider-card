@@ -74,6 +74,7 @@ export const CARD_KEYS = [
   'show_icon',
   'show_name',
   'theme',
+  'no_background',
   'height',
   'min_height',
   'max_height',
