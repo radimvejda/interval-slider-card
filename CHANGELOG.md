@@ -6,6 +6,13 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.14.2
+
+### Fixed
+
+- Editor: the button that removes an added action is centered on the action field. It was too low in Home Assistant versions
+  that show the label inside the field.
+
 ## 1.14.1
 
 ### Changed

@@ -148,3 +148,27 @@ test('editor uloží změnu a nezmění ostatní nastavení', async () => {
   assert.equal(saved.title, 'New');
   assert.equal(saved.intervals.length, 2);
 });
+
+test('koš je na středu výběru akce s popiskem uvnitř i nad ním', async () => {
+  const offsets = await page.evaluate(async () => {
+    const result = [];
+    for (const header of [0, 32]) {
+      const actions = document.createElement('ha-form-interval_slider_actions');
+      document.body.append(actions);
+      actions.schema = { schema: [{ name: 'hold_action' }], remove: 'Remove' };
+      actions.data = { hold_action: { action: 'navigate' } };
+      const [form, remove] = actions.firstElementChild.children;
+      remove.style.height = '48px';
+      const editor = document.createElement('div');
+      editor.attachShadow({ mode: 'open' }).innerHTML =
+        `<div style="height:${header}px"></div><ha-select style="display:block;height:56px"></ha-select><p>Path</p>`;
+      form.attachShadow({ mode: 'open' }).append(editor);
+      form.style.display = 'block';
+      await window.settle();
+      const [a, b] = [editor.shadowRoot.querySelector('ha-select'), remove].map((n) => n.getBoundingClientRect());
+      result.push(a.top + a.height / 2 - b.top - b.height / 2);
+    }
+    return result;
+  });
+  assert.deepEqual(offsets, [0, 0]);
+});
