@@ -148,7 +148,7 @@ export const GRAPH_DEFAULTS = {
   width: 'position',
   history_popup: false,
   history_intervals: false,
-  history_transparency: 70,
+  history_transparency: 85,
 };
 
 // volby, ve kterých karta vyhodnocuje šablony

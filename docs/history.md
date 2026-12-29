@@ -9,7 +9,7 @@ graph:
   intensity: sensor.ev_power
   history_popup: true
   history_intervals: true      # also the intervals that begin or end at current
-  history_transparency: 70     # transparency of the rest of the card in %
+  history_transparency: 85     # transparency of the rest of the card in %
 ```
 
 With `history_popup: true`, pointing at a bar or at a point of the line shows the label of `current` with all its entities

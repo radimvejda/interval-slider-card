@@ -6,6 +6,12 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.14.3
+
+### Changed
+
+- The default `history_transparency` is 85 % instead of 70 %. A value set in the configuration still applies.
+
 ## 1.14.2
 
 ### Fixed
