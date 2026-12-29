@@ -811,7 +811,7 @@ const GRAPH_DEFAULTS = {
   width: 'position',
   history_popup: false,
   history_intervals: false,
-  history_transparency: 70,
+  history_transparency: 85,
 };
 
 // volby, ve kterých karta vyhodnocuje šablony
@@ -1576,21 +1576,6 @@ class Formatter {
       return this.card.hass.formatEntityAttributeValue?.(st, cfg.attribute) ?? String(st.attributes[cfg.attribute]);
     }
     return this.card.hass.formatEntityState?.(st) ?? `${st.state} ${st.attributes.unit_of_measurement || ''}`;
-  }
-
-  /** Časový úsek ve formátu a časovém pásmu z profilu uživatele, u jiného dne i s datem. */
-  range(from, to) {
-    const { language, time_format: format, time_zone: zone } = this.card.hass.locale || {};
-    const timeZone = zone === 'server' ? this.card.hass.config?.time_zone : undefined;
-    const [a, b] = [from, to].map((t) => new Date(t * 1000));
-    const day = (d) => d.toLocaleDateString('en', { timeZone });
-    return new Intl.DateTimeFormat(format === 'system' ? undefined : language, {
-      timeZone,
-      hour: 'numeric',
-      minute: '2-digit',
-      ...(format === '12' ? { hourCycle: 'h12' } : format === '24' ? { hourCycle: 'h23' } : {}),
-      ...(day(a) === day(new Date()) ? {} : { day: 'numeric', month: 'numeric' }),
-    }).formatRange(a, b);
   }
 }
 
@@ -3202,6 +3187,54 @@ const findLayout = (ctx, measured, intervals, { cache, key, keep, room }) => {
   return evaluate(solveLayout(all, score, VARIANTS, cache, key, keep));
 };
 
+const DAY = 86400;
+const ORDER = { DMY: ['day', 'month', 'year'], MDY: ['month', 'day', 'year'], YMD: ['year', 'month', 'day'] };
+
+/** Datum v pořadí z profilu uživatele, oddělovače podle jazyka jako v HA. */
+const formatDate = (date, { language, date_format: format }, options) => {
+  const formatter = new Intl.DateTimeFormat(format === 'system' ? undefined : language, {
+    ...options,
+    day: 'numeric',
+    month: 'numeric',
+  });
+  const order = ORDER[format];
+  if (!order) return formatter.format(date);
+  const parts = formatter.formatToParts(date);
+  const last = parts[parts.length - 1];
+  const values = order.map((type) => parts.find((p) => p.type === type)?.value).filter(Boolean);
+  return values.join(parts.find((p) => p.type === 'literal').value) + (last.type === 'literal' ? last.value : '');
+};
+
+const formatTime = (date, { language, time_format: format }, options) =>
+  new Intl.DateTimeFormat(format === 'system' ? undefined : language, {
+    ...options,
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(format === '12' ? { hourCycle: 'h12' } : format === '24' ? { hourCycle: 'h23' } : {}),
+  }).format(date);
+
+/**
+ * Čas t (v sekundách) ve formátu a časovém pásmu z profilu uživatele, tak přesně, jak to dává smysl pro graf se sloupci
+ * columns: pod minutu na sloupec i sekundy, od jednoho dne na sloupec jen datum. Datum se přidá, když graf neleží celý
+ * v dnešním dni, rok, když neleží celý v letošním roce. Všechny sloupce grafu tak mají stejný formát.
+ */
+const formatMoment = (t, columns, { locale, config }, now = Date.now() / 1000) => {
+  const profile = locale || {};
+  const timeZone = profile.time_zone === 'server' ? config?.time_zone : undefined;
+  const step = Math.max(...columns.map((c) => c.to - c.from)); // krajní sloupce můžou být kratší
+  const edges = [columns[0].from, columns[columns.length - 1].to, now].map((s) => new Date(s * 1000));
+  const differs = (options) => new Set(edges.map((d) => d.toLocaleDateString('en', { timeZone, ...options }))).size > 1;
+  const date = new Date(t * 1000);
+  const texts = [];
+  if (step >= DAY - 1 || differs())
+    texts.push(formatDate(date, profile, { timeZone, ...(differs({ year: 'numeric' }) && { year: 'numeric' }) }));
+  if (step < DAY - 1) texts.push(formatTime(date, profile, { timeZone, ...(step < 59.5 && { second: '2-digit' }) }));
+  return texts.join(' ');
+};
+
+/** Okamžik, ke kterému patří popisky sloupce. */
+const middle = (column) => (column.from + column.to) / 2;
+
 /** Hodnoty z historie: co platilo v době, na kterou se v grafu ukazuje. */
 class HistoryPopup {
   constructor(card) {
@@ -3479,6 +3512,7 @@ class HistoryPopup {
     });
     const visible = shown.filter((b) => !found.hidden.has(b));
 
+    card.labels.widen(found.ctx, found.plan);
     const barTop = plan.above.extent;
     card.drawing.labels(found.ctx, found.plan, barTop, view.svg);
     this.markColumn(column);
@@ -3510,7 +3544,7 @@ class HistoryPopup {
     const { toX } = this.drawn.ctx;
     const { values, graphMode, sources, labels, hass } = this.card;
     const x = (column.left + column.right) / 2;
-    const t = (column.from + column.to) / 2;
+    const t = middle(column);
     const current = graphMode.axis === 'time' && sources.current?.entity && this.currentAt(t);
     const shown = this.view.blocks.filter((b) => {
       b.node.style.display = 'none';
@@ -3580,9 +3614,9 @@ class HistoryPopup {
     return best;
   }
 
-  /** Zvýrazní sloupec (nebo bod spojnice) a na posuvníku ukáže jeho čas. */
+  /** Zvýrazní sloupec (nebo bod spojnice) a na časové ose ukáže na posuvníku, ke kterému okamžiku popisky patří. */
   markColumn(column) {
-    const { ctx, plan, size } = this.drawn;
+    const { graph, ctx, plan, size } = this.drawn;
     const { svg, when } = this.view;
     const barTop = plan.above.extent;
     const x = (column.left + column.right) / 2;
@@ -3598,7 +3632,10 @@ class HistoryPopup {
           : `<rect class="mark" x="${column.left - 1}" width="${column.right - column.left + 2}" y="${Math.min(zero, tip)}" height="${Math.abs(tip - zero)}" rx="2"/>`;
       });
     svg.insertAdjacentHTML('beforeend', marks.join(''));
-    when.textContent = this.card.format.range(column.from, column.to);
+    // na ose hodnoty je podstatná hodnota, a tu ukazuje popisek
+    when.hidden = this.card.graphMode.axis !== 'time';
+    if (when.hidden) return;
+    when.textContent = formatMoment(middle(column), graph.columns, this.card.hass);
     when.style.top = `${barTop + ctx.barHeight / 2}px`;
     const half = when.offsetWidth / 2;
     when.style.left = `${clamp(x, half, ctx.width - half)}px`;
@@ -3667,6 +3704,84 @@ const heightOf = (c, section) => {
   return { height: Number(c.height) || 0, limit: Number(c.height) || Number(c.max_height) || 0 };
 };
 
+const EPS = 0.01;
+const textOf = (b) => (b.kind === 'point' ? [b.left, b.right] : [b.textLeft, b.textRight]);
+
+/**
+ * Volné místo pro popisek intervalu b, když ostatní popisky zůstanou, kde jsou: [levá, pravá hrana]. from = vzdálenost
+ * bližší hrany popisku od posuvníku. Co popisek překrývá už teď, mu nepřekáží.
+ */
+const roomFor = (ctx, plan, lane, b, mode, from) => {
+  const { edgePad, spacing, wallLeft, wallRight } = ctx;
+  const { graph, overlap } = ctx.graph;
+  const [left, right] = textOf(b);
+  let [lo, hi] = mode === 'online' ? [b.x1 + edgePad, b.x2 - edgePad] : [wallLeft, wallRight];
+  const avoid = (l, r, gap) => {
+    if (r <= left + 1) lo = Math.max(lo, r + gap);
+    else if (l >= right - 1) hi = Math.min(hi, l - gap);
+  };
+  for (const o of lane) {
+    if (o !== b) avoid(...textOf(o), mode !== 'online' && o.mode === 'lift' ? spacing : TEXT_GAP);
+  }
+  // konce sloupců grafu musí zůstat vidět
+  for (const c of overlap === 'tips' && graph ? graph.columns : []) {
+    const tip = GRAPH.ZERO + c[b.side] * plan.size;
+    if (c[b.side] && tip > from - GRAPH.TIP && tip < from + b.height + GRAPH.TIP) avoid(c.left, c.right, 0);
+  }
+  return [Math.min(lo, left), Math.max(hi, right)];
+};
+
+/**
+ * Rozšíří zkrácené popisky intervalů v hotovém rozložení, každý zvlášť do volného místa kolem něj. Vrstvy, výška ani ostatní
+ * popisky se nemění. Popisek, kterému na čáře nestačí místo, se vysune nad ni, pokud se tam do výšky vrstvy vejde.
+ * wishes = [{ b, full, named, bare }]: šířka celého popisku, nejmenší šířka i s názvy a šířka bez názvů.
+ * Vrací Map(popisek → true = i s názvy).
+ */
+const widen = (ctx, plan, wishes) => {
+  const widened = new Map();
+  // nejdřív popisky, kterým chybí nejméně, ať jich je celých co nejvíc
+  for (const wish of [...wishes].sort((x, y) => x.full - x.b.width - (y.full - y.b.width))) {
+    const { b } = wish;
+    const { lanes, laneSizes, offset } = plan[b.side];
+    const n = lanes.findIndex((lane) => lane.includes(b));
+    const { lineOffset, height, edge } = laneSizes[n];
+    const line = edge + offset - height + lineOffset; // vzdálenost čáry od posuvníku
+    const attempt = (mode, low) => {
+      const [lo, hi] = roomFor(ctx, plan, lanes[n], b, mode, line + low);
+      const named = wish.named <= hi - lo + EPS;
+      const target = named ? wish.full : wish.bare;
+      const width = Math.min(target, hi - lo);
+      // popisek nad čárou musí sahat ke svislicím svého intervalu
+      const [min, max] =
+        mode === 'online'
+          ? [lo, hi - width]
+          : [Math.max(lo, b.x2 - ctx.edgePad - width), Math.min(hi - width, b.x1 + ctx.edgePad)];
+      return min <= max + EPS && { mode, named, target, width, left: clamp(b.anchor - width / 2, min, max) };
+    };
+    const lows = { online: -b.height / 2, lift: ctx.lift, far: b.raise };
+    let best = attempt(b.mode, lows[b.mode]);
+    if (b.mode === 'online' && best.width < wish.bare - EPS && lineOffset + ctx.lift + b.height <= height + EPS) {
+      const lifted = attempt('lift', ctx.lift);
+      if (lifted && lifted.width > best.width + 1) best = lifted;
+    }
+    if (!best || best.width <= b.width + EPS) continue;
+    const { mode, named, target, width, left } = best;
+    Object.assign(b, {
+      mode,
+      width,
+      cutWidth: width < target ? width : 0,
+      center: left + width / 2,
+      textLeft: left,
+      textRight: left + width,
+    });
+    widened.set(b, named);
+  }
+  return widened;
+};
+
+const ROW_GAP = 4; // mezera mezi částmi řádku
+const NAME_LEAST = 36; // užší zkrácený název se raději skryje
+
 /** Popisky karty: jejich obsah, rozměry a výběr rozložení, které se vejde do výšky karty. */
 class Labels {
   constructor(card) {
@@ -3686,6 +3801,7 @@ class Labels {
   fill(b, format = (cfg) => this.card.format.row(cfg), stateOf = (id) => this.card.hass.states[id]) {
     b.node.style.display = '';
     b.node.style.maxWidth = '';
+    b.node.classList.remove('wide', 'named');
     b.cutWidth = 0;
     b.rows.forEach((r) => {
       setText(r.value, format(r.cfg));
@@ -3762,7 +3878,10 @@ class Labels {
   arrange(width, drop, graph, limits, cache = this.cache, keep = false) {
     // výška popisků intervalů se měří u všech (i skrytých), ať vzdálenosti čar nezávisí na tom, co je právě vidět
     const filled = this.card.intervals.filter(hasContent);
-    filled.forEach(({ node }) => Object.assign(node.style, { display: '', maxWidth: '' }));
+    filled.forEach(({ node }) => {
+      Object.assign(node.style, { display: '', maxWidth: '' });
+      node.classList.remove('wide', 'named');
+    });
     const labelHalf = Math.max(10, ...filled.map(({ node }) => node.offsetHeight / 2));
     const ctx = makeCtx(
       width,
@@ -3811,6 +3930,31 @@ class Labels {
       b.node.style.display = 'none';
     });
     return { ctx, plan, total, lost, height: plan.above.extent + ctx.barHeight + plan.below.extent };
+  }
+
+  /** Popisky intervalů zkrácené kvůli výšce karty rozšíří v hotovém rozložení tak, jak to dovolí místo kolem každého z nich. */
+  widen(ctx, plan) {
+    if (!this.fitLevel) return;
+    const spans = [plan.above, plan.below].flatMap(({ lanes }) => lanes.flat()).filter((b) => b.kind === 'span');
+    spans.forEach(({ node }) => node.classList.add('wide', 'named'));
+    const wishes = spans.map((b) => {
+      const full = b.node.offsetWidth;
+      const rows = b.rows
+        .filter((r) => r.name?.offsetWidth)
+        .map((r) => ({ name: r.name.offsetWidth + ROW_GAP, row: r.value.parentNode.offsetWidth }));
+      const without = (least) => Math.max(0, ...rows.map(({ name, row }) => row - name + Math.min(name, least)));
+      const others = b.rows.filter((r) => !r.name?.offsetWidth).map((r) => r.value.parentNode.offsetWidth);
+      const caption = b.captionNode?.offsetWidth || 0;
+      const bare = rows.length ? Math.max(caption, without(0), ...others) : full;
+      // názvy se vrátí, jen když kvůli nim popisek není vyšší
+      const named = b.node.offsetHeight > b.height ? Infinity : without(NAME_LEAST + ROW_GAP);
+      return { b, full, named, bare };
+    });
+    const widened = widen(ctx, plan, wishes);
+    spans.forEach((b) => {
+      b.node.classList.toggle('wide', widened.has(b));
+      b.node.classList.toggle('named', !!widened.get(b));
+    });
   }
 
   /** Výška všeho v kartě nad plochou slideru a pod ní (okraje, nadpis, upozornění). */
@@ -3933,6 +4077,7 @@ class Labels {
     const { drawing, handles, popup } = this.card;
     this.width = width;
     this.graphSize = size;
+    this.widen(result.ctx, result.plan);
     drawing.graph(result.ctx, result.plan, graph, size);
     drawing.labels(result.ctx, result.plan);
     handles.draw(result.ctx, result.plan);
@@ -4083,20 +4228,21 @@ ha-card {
   box-sizing: border-box;
   overflow: hidden;
 }
-/* pevná výška: nejdřív se zkracují a mizí názvy a popisky, potom hodnoty a nakonec další řádky */
-.stage.fit1 .name,
-.stage.fit1 .caption {
+/* pevná výška: nejdřív se zkracují a mizí názvy a popisky, potom hodnoty a nakonec další řádky;
+   wide = popisek intervalu rozšířený do volného místa, named = i s názvy */
+.stage.fit1 .block:not(.wide) .name,
+.stage.fit1 .block:not(.wide) .caption {
   max-width: 80px;
 }
-.stage.fit2 .name,
-.stage.fit2 .caption {
+.stage.fit2 .block:not(.wide) .name,
+.stage.fit2 .block:not(.wide) .caption {
   max-width: 36px;
 }
-.stage.fit3 .name,
+.stage.fit3 .block:not(.named) .name,
 .stage.fit3 .caption:not(:only-child) {
   display: none;
 }
-.stage.fit4 .value {
+.stage.fit4 .block:not(.wide) .value {
   max-width: 52px;
 }
 .stage.fit5 .row ~ .row {
@@ -4294,6 +4440,9 @@ state-badge.icon {
   flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.wide .name {
+  flex-shrink: 1000;
 }
 .caption {
   max-width: 100%;
@@ -5376,6 +5525,15 @@ rendered(WrappedSelector, ['hass', 'selector', 'value', 'label', 'helper', 'requ
  */
 const ICON_REMOVE = 'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z';
 
+/** První prvek daného typu uvnitř prvku HA, i ve vnořených shadow DOM. */
+const findInside = (root, tag) => {
+  for (const node of root?.querySelectorAll('*') || []) {
+    const found = node.localName === tag ? node : findInside(node.shadowRoot, tag);
+    if (found) return found;
+  }
+  return null;
+};
+
 class OptionalActions extends HTMLElement {
   _render() {
     if (!this._schema) return;
@@ -5427,8 +5585,14 @@ class OptionalActions extends HTMLElement {
     form.style.flex = '1';
     const remove = el('ha-icon-button', '', node);
     remove.path = ICON_REMOVE;
-    // v úrovni výběru akce, pod řádkem s jeho popiskem
-    remove.style.cssText = 'align-self:flex-start;margin-top:calc(1lh + var(--ha-space-1,4px))';
+    remove.style.alignSelf = 'flex-start';
+    // koš je na středu výběru akce: popisek je podle verze HA v něm nebo nad ním, další pole akce jsou pod ním
+    new ResizeObserver(() => {
+      const select = findInside(form.shadowRoot, 'ha-select')?.getBoundingClientRect();
+      if (!select?.height) return;
+      const top = select.top - node.getBoundingClientRect().top;
+      remove.style.marginTop = `${top + (select.height - remove.offsetHeight) / 2}px`;
+    }).observe(form);
     const change = (value) =>
       this.dispatchEvent(
         new CustomEvent('value-changed', { detail: { value: { [name]: value } }, bubbles: true, composed: true }),
@@ -5570,7 +5734,7 @@ class ListSelector extends WrappedSelector {
   }
 }
 
-const VERSION = '1.14.1';
+const VERSION = '1.15.2';
 
 if (!customElements.get('interval-slider-card')) {
   console.info(`interval-slider-card v${VERSION}`);
