@@ -6,6 +6,42 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.8.0
+
+### Added
+
+- Option `max_height`: the card can be lower, and labels are shortened and hidden so that it is not higher.
+- `use_entity_range` also for `current`, when its entity has a range. Both `min` and `max` are then taken from it.
+- The handles can control `valve`, `humidifier` and `water_heater`.
+- Visual editor: a note names the entity whose range is used, and a warning is shown when the graph does not fit in the
+  height of the card.
+
+### Changed
+
+- `use_entity_range` at `start` or `target` sets both ends of the range when the other of the two points is not an entity.
+- The wide slider is 42 px thick by default, the same as in the Tile card, and its corners follow
+  `--ha-card-features-border-radius`.
+- An entity that is unavailable or unknown shows its state as the value, and the slider turns gray without a warning.
+- Values of points are formatted by Home Assistant: with the precision and the unit of the entity and the number format of
+  the user.
+- Actions work as in the built-in cards. The hold action runs after release, a circle is shown while holding, and moving
+  the finger cancels it.
+- A handle starts to move after 10 px sideways, and a vertical swipe that begins on it scrolls the page.
+- Visual editor: the card height is one field with a type (fixed, minimum, maximum), and the hold and double tap actions are
+  added with a button.
+
+### Removed
+
+- Option `unit` of the card, points and listed entities. The unit comes from the entity. For another unit use a template
+  in `value`.
+- Option `keep_height`. Use `min_height`.
+
+### Fixed
+
+- An action set to `none` no longer blocks or delays the tap, and a row without any action is not clickable.
+- A change of the precision or the number format in Home Assistant is shown right away.
+- `disabled` and `metadata`, which belong to Home Assistant, are not reported as unknown options.
+
 ## 1.7.0
 
 ### Added

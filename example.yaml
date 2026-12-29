@@ -10,8 +10,8 @@ title: Car charging
 # tap_action: { action: navigate, navigation_path: /lovelace/car }  # tap on the empty card area
 # font_size: 14                # default font size of all blocks
 # line_color: expected         # expected (default) | fulfilled | out-of-range = slider colors; or any color
-# keep_height: true            # the card only grows, neighboring cards do not jump
 # min_height: 320              # minimum card height (px)
+# max_height: 400              # maximum card height (px): labels are shortened and hidden to fit
 # height: 280                  # fixed height (px): labels are shortened and hidden to fit
 # layer_gap: 8                 # min. gap between layers (px), also between shortened stems and labels
 # short_stems: true            # stems of an outer layer end at the edge of their layer

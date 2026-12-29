@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -16,16 +16,22 @@ const CONTROLS = {
   climate: ['climate.set_temperature', 'temperature', 'temperature'],
   fan: ['fan.set_percentage', 'percentage', 'percentage'],
   cover: ['cover.set_cover_position', 'position', 'current_position'],
+  valve: ['valve.set_valve_position', 'position', 'current_position'],
+  humidifier: ['humidifier.set_humidity', 'humidity', 'humidity'],
+  water_heater: ['water_heater.set_temperature', 'temperature', 'temperature'],
 };
 const domainOf = (entity) => entity.split('.')[0];
 const controlled = (p) => !!p.entity && domainOf(p.entity) in CONTROLS;
-const inPercent = (entity) => ['fan', 'cover'].includes(domainOf(entity));
-/** Rozsah entity, kterou jde ovládat; ventilátor a roleta mají v HA vždy procenta. */
+const isPercentage = (entity) => ['fan', 'cover', 'valve'].includes(domainOf(entity));
+/** Rozsah entity z jejích atributů; ventilátor, roleta a ventil mají v HA vždy procenta. */
 const entityRange = (entity, a = {}) => {
-  const [min, max] = inPercent(entity) ? [0, 100] : [a.min ?? a.min_temp, a.max ?? a.max_temp];
+  const [min, max] = isPercentage(entity) ? [0, 100] : [a.min ?? a.min_temp ?? a.min_humidity, a.max ?? a.max_temp ?? a.max_humidity];
   return { min: isNum(min) ? Number(min) : null, max: isNum(max) ? Number(max) : null };
 };
+const hasRange = (st) => !!st && Object.values(entityRange(st.entity_id, st.attributes)).every((x) => x !== null);
+const isDown = (st) => ['unavailable', 'unknown'].includes(st?.state);
 const INSET = 12;
+const BAR_HEIGHT = 42; // výška ovládacích prvků v kartě Tile
 
 const STYLES = `
 hui-view-container,ha-card{display:block}
@@ -59,7 +65,7 @@ line{stroke:var(--rsc-line);stroke-width:1}
   --rsc-bg-text:var(--ha-card-background,var(--card-background-color,#fff));
   text-shadow:1px 0 var(--rsc-bg-text),-1px 0 var(--rsc-bg-text),0 1px var(--rsc-bg-text),0 -1px var(--rsc-bg-text)}
 /* každý řádek má vlastní pozadí, vedle kratších řádků tak zůstane graf vidět */
-.caption,.row{background:color-mix(in srgb,var(--rsc-bg-text) var(--rsc-label-opacity),transparent);border-radius:4px}
+.caption,.row{background:color-mix(in srgb,var(--rsc-bg-text) var(--rsc-label-opacity),transparent);border-radius:var(--ha-border-radius-sm,4px)}
 .caption{font-size:.85em;color:var(--secondary-text-color);padding:0 3px;box-sizing:border-box}
 .row{display:flex;gap:4px;align-items:center;justify-content:center;width:max-content;max-width:100%;min-width:0;min-height:20px;box-sizing:border-box;border:0;
   padding:0 4px;font:inherit;font-size:inherit;color:var(--primary-text-color);white-space:nowrap;text-shadow:inherit;
@@ -81,7 +87,7 @@ state-badge.icon{line-height:16px;border-radius:50%;color:var(--state-icon-color
 .alerts{display:flex;flex-direction:column;gap:4px}
 .alerts:not(:empty){margin-bottom:8px}
 .thumb{position:absolute;z-index:2;width:44px;margin-left:-22px;border:0;background:none;padding:0;cursor:ew-resize;
-  touch-action:none;border-radius:8px;display:flex;align-items:center;justify-content:center}
+  touch-action:pan-y;border-radius:8px;display:flex;align-items:center;justify-content:center}
 .thumb::after{content:'';flex:none}
 .wide .thumb::after{width:4px;height:calc(var(--rsc-box) * .5);border-radius:2px;background:#fff}
 .wide .thumb.target::after{box-shadow:0 0 0 1px var(--rsc-target)}
@@ -111,13 +117,20 @@ const STRINGS = {
     value_unknown: (value) => `value "${value}"`,
     key_fixed: (key, best) => `"${key}" corrected to "${best}"`,
     key_unknown: (key) => `"${key}"`,
-    key_handle_only: (key) => `"${key}" (start and target only)`,
+    key_not_here: (key) => `"${key}" (not used at this point)`,
     config_fixed: (list) => `The card uses corrected options, the saved configuration has not changed: ${list}. To correct it, open the card editor.`,
     config_ignored: (list) => `Unknown options, ignored by the card: ${list}.`,
     editor_fixed: (list) => `Typos in the configuration: ${list}. They are corrected with the next change, or right away with the button. Then save the card.`,
     fix: 'Correct',
     thickness_removed: (px) => `Thickness ${px} px is out of range (thin slider 2–8 px, wide 20–80 px), so it was removed.`,
-    height_empty: 'Empty: height follows the content. Set: labels are shortened and hidden to fit.',
+    height_help: {
+      fixed: 'Always this height. Labels are shortened and hidden to fit.',
+      min: 'The card can be higher. A minimum keeps neighboring cards from jumping.',
+      max: 'The card can be lower. Labels are shortened and hidden to fit.',
+    },
+    height_modes: { fixed: 'Fixed', min: 'Minimum', max: 'Maximum' },
+    graph_too_high: (px) => `The graph does not fit in the card height. Next to the labels, ${px} px is left for it.`,
+    range_from: (name) => `The range of ${name} is used.`,
     height_layers: (n) => `Maximum single-line label layers that fit, above and below the slider combined: ${n}.`,
     inherit: 'Same as card',
     yes: 'Yes',
@@ -130,7 +143,7 @@ const STRINGS = {
     axes: { time: 'Time', value: 'Slider value' },
     axes_help: {
       time: 'When it ran and how strongly. Bars of the same width cover the same time, so pauses are visible.',
-      value: 'How strongly it ran when the value was at that place of the slider. The graph ends at the current value.',
+      value: 'How strongly it ran when the value was at that place of the slider. The graph ends at the current value. Pauses are not visible.',
     },
     time_ranges: { session: 'From start to end', hours: 'Last hours' },
     widths: { position: 'From start to target', full: 'Whole slider' },
@@ -140,7 +153,7 @@ const STRINGS = {
     groups: {
       current: 'Current value', label: 'Name and label', icon: 'Icon', style: 'Appearance', actions: 'Actions',
       slider: 'Slider', points: 'Points', intervals: 'Intervals',
-      look: 'Card appearance', height: 'Card height', card_actions: 'Card actions', graph: 'Progress graph', graph_size: 'Graph size',
+      look: 'Card appearance', card_actions: 'Card actions', graph: 'Progress graph', graph_size: 'Graph size',
     },
     labels: {
       title: 'Title', value: 'Value', entity: 'Entity', attribute: 'Attribute', label: 'Label', icon: 'Icon', name: 'Name',
@@ -151,8 +164,8 @@ const STRINGS = {
       step: 'Step', current_color: 'Fill color', target_color: 'Target part color', bar_height: 'Slider thickness',
       block_font_size: 'Font size', font_size: 'Font size', color: 'Value text color', line_color: 'Line color',
       short_stems: 'Short vertical lines (within their own layer)', layer_gap: 'Min. gap between layers (px)',
-      icon_color: 'Icon color', state_color: 'Color icons by state', theme: 'Theme', keep_height: 'Keep the largest height reached',
-      min_height: 'Minimum card height', height: 'Fixed card height',
+      icon_color: 'Icon color', state_color: 'Color icons by state', theme: 'Theme',
+      height_value: 'Card height', height_mode: 'Height type',
       intensity: 'Intensity (bar height)', start_time: 'From', end_time: 'To', axis: 'Horizontal axis', time_range: 'Time range', width: 'Graph width', chart_type: 'Graph type', color_from: 'Color at the slider', color_to: 'Color at the top',
       transparency: 'Graph transparency', overlap: 'Labels over the graph', label_transparency: 'Label background transparency', max_height: 'Maximum height', max_layers: 'Maximum height in label layers',
       bar_gap: 'Gap between bars', hours_to_show: 'Count',
@@ -162,8 +175,9 @@ const STRINGS = {
     interval_labels: { from: 'From', to: 'To', entities: 'Entities' },
     controls_help: `The handle can control: ${Object.keys(CONTROLS).join(', ')}.`,
     range_help: {
-      start: 'Minimum (without a target also Maximum) is taken from the range of this entity and cannot be set separately.',
-      target: 'Maximum (without a start also Minimum) is taken from the range of this entity and cannot be set separately.',
+      start: 'Minimum is taken from this entity. Maximum too, when the target is not an entity.',
+      target: 'Maximum is taken from this entity. Minimum too, when the start is not an entity.',
+      current: 'Minimum and Maximum are taken from this entity.',
     },
     value_help: {
       point: 'Number or template {{ … }}. With an entity, the template only changes the displayed text.',
@@ -171,13 +185,12 @@ const STRINGS = {
     },
     helpers: {
       bar_height: 'Also sets the slider shape. 2–8 px: thin slider with a round handle (3× the thickness). 20–80 px: wide slider '
-        + 'with a handle at half the height. Empty: wide, from the theme (otherwise 36 px). The thin slider in HA is 4 px.',
+        + 'with a handle at half the height. Empty: wide, from the theme (otherwise 42 px). The thin slider in HA is 4 px.',
       current_color: 'Empty: default slider color.',
       target_color: 'Empty: same as the fill.',
       step: 'Empty: from the entity. A fan always uses its own step.',
       font_size: 'Empty: from the theme.',
       icon_color: 'Used instead of the color by state. Inactive entities keep the theme color.',
-      keep_height: 'The card only grows, so neighboring cards do not jump.',
       intensity: 'The graph shows the history of this entity, for example the power. Empty: no graph.',
       start_time: 'Time when it started. Empty: found in the history of the last 24 hours.',
       end_time: 'Expected end. Empty: estimated from the progress so far.',
@@ -208,13 +221,20 @@ const STRINGS = {
     value_unknown: (value) => `hodnota „${value}“`,
     key_fixed: (key, best) => `„${key}“ opraveno na „${best}“`,
     key_unknown: (key) => `„${key}“`,
-    key_handle_only: (key) => `„${key}“ (jen u startu a cíle)`,
+    key_not_here: (key) => `„${key}“ (u tohoto bodu se nepoužívá)`,
     config_fixed: (list) => `Karta použila opravené volby, uložená konfigurace se nezměnila: ${list}. Opravíte ji v editoru karty.`,
     config_ignored: (list) => `Neznámé volby, karta je ignoruje: ${list}.`,
     editor_fixed: (list) => `Překlepy v konfiguraci: ${list}. Opraví se s další změnou, nebo hned tlačítkem. Potom kartu uložte.`,
     fix: 'Opravit',
     thickness_removed: (px) => `Tloušťka ${px} px je mimo rozsah (úzký posuvník 2–8 px, široký 20–80 px), proto byla smazána.`,
-    height_empty: 'Prázdné: výška podle obsahu. Vyplněné: popisky se zkracují a skrývají, aby se vešly.',
+    height_help: {
+      fixed: 'Vždy tato výška. Popisky se zkracují a skrývají, aby se vešly.',
+      min: 'Karta může být vyšší. Díky minimu okolní karty neposkakují.',
+      max: 'Karta může být nižší. Popisky se zkracují a skrývají, aby se vešly.',
+    },
+    height_modes: { fixed: 'Pevná', min: 'Minimální', max: 'Maximální' },
+    graph_too_high: (px) => `Graf se do výšky karty nevejde. Vedle popisků na něj zbývá ${px} px.`,
+    range_from: (name) => `Použije se limit entity ${name}.`,
     height_layers: (n) => `Vejde se nejvýše ${n} jednořádkových vrstev popisků (nad a pod posuvníkem dohromady).`,
     inherit: 'Podle karty',
     yes: 'Ano',
@@ -227,7 +247,7 @@ const STRINGS = {
     axes: { time: 'Čas', value: 'Hodnota posuvníku' },
     axes_help: {
       time: 'Kdy a jak silně průběh běžel. Stejně široké sloupce znamenají stejnou dobu, jsou tedy vidět i pauzy.',
-      value: 'Jak silně průběh běžel, když byla hodnota na daném místě posuvníku. Graf končí u aktuální hodnoty.',
+      value: 'Jak silně průběh běžel, když byla hodnota na daném místě posuvníku. Graf končí u aktuální hodnoty. Pauzy nejsou vidět.',
     },
     time_ranges: { session: 'Od začátku do konce', hours: 'Poslední hodiny' },
     widths: { position: 'Od startu k cíli', full: 'Celý posuvník' },
@@ -236,7 +256,7 @@ const STRINGS = {
     groups: {
       current: 'Aktuální hodnota', label: 'Název a popisek', icon: 'Ikona', style: 'Vzhled', actions: 'Akce',
       slider: 'Posuvník', points: 'Body', intervals: 'Intervaly',
-      look: 'Vzhled karty', height: 'Výška karty', card_actions: 'Akce karty', graph: 'Graf průběhu', graph_size: 'Rozměry grafu',
+      look: 'Vzhled karty', card_actions: 'Akce karty', graph: 'Graf průběhu', graph_size: 'Rozměry grafu',
     },
     labels: {
       title: 'Nadpis', value: 'Hodnota', entity: 'Entita', attribute: 'Atribut', label: 'Popisek', icon: 'Ikona', name: 'Název',
@@ -247,8 +267,8 @@ const STRINGS = {
       step: 'Krok', current_color: 'Barva vyplnění', target_color: 'Barva cílové části', bar_height: 'Tloušťka posuvníku',
       block_font_size: 'Velikost písma', font_size: 'Velikost písma', color: 'Barva textu hodnoty', line_color: 'Barva čar',
       short_stems: 'Krátké svislice (jen v rámci své vrstvy)', layer_gap: 'Min. mezera mezi vrstvami (px)',
-      icon_color: 'Barva ikony', state_color: 'Barva ikon podle stavu', theme: 'Motiv', keep_height: 'Podržet nejvyšší dosaženou výšku',
-      min_height: 'Minimální výška karty', height: 'Pevná výška karty',
+      icon_color: 'Barva ikony', state_color: 'Barva ikon podle stavu', theme: 'Motiv',
+      height_value: 'Výška karty', height_mode: 'Druh výšky',
       intensity: 'Intenzita (výška sloupce)', start_time: 'Od', end_time: 'Do', axis: 'Vodorovná osa', time_range: 'Časový rozsah', width: 'Šířka grafu', chart_type: 'Typ grafu', color_from: 'Barva u posuvníku', color_to: 'Barva na konci',
       transparency: 'Průhlednost grafu', overlap: 'Popisky přes graf', label_transparency: 'Průhlednost pozadí popisků', max_height: 'Maximální výška', max_layers: 'Maximální výška ve vrstvách popisků',
       bar_gap: 'Mezera mezi sloupci', hours_to_show: 'Počet',
@@ -257,8 +277,9 @@ const STRINGS = {
     interval_labels: { from: 'Od', to: 'Do', entities: 'Entity' },
     controls_help: `Úchytem jde ovládat: ${Object.keys(CONTROLS).join(', ')}.`,
     range_help: {
-      start: 'Minimum (bez cíle i maximum) se převezme z rozsahu této entity a nejde nastavit zvlášť.',
-      target: 'Maximum (bez startu i minimum) se převezme z rozsahu této entity a nejde nastavit zvlášť.',
+      start: 'Z této entity se převezme minimum. Pokud cíl není entita, i maximum.',
+      target: 'Z této entity se převezme maximum. Pokud start není entita, i minimum.',
+      current: 'Z této entity se převezme minimum i maximum.',
     },
     value_help: {
       point: 'Číslo nebo šablona {{ … }}. U entity šablona mění jen zobrazený text.',
@@ -266,13 +287,12 @@ const STRINGS = {
     },
     helpers: {
       bar_height: 'Určuje i tvar posuvníku. 2–8 px: úzký posuvník s kulatým úchytem (3× tloušťka). 20–80 px: široký posuvník '
-        + 's úchytem na polovinu výšky. Prázdné: široký podle motivu (jinak 36 px). Úzký posuvník v HA má 4 px.',
+        + 's úchytem na polovinu výšky. Prázdné: široký podle motivu (jinak 42 px). Úzký posuvník v HA má 4 px.',
       current_color: 'Prázdné: výchozí barva posuvníku.',
       target_color: 'Prázdné: stejná jako vyplnění.',
       step: 'Prázdné: podle entity. Ventilátor má vždy vlastní krok.',
       font_size: 'Prázdné: podle motivu.',
       icon_color: 'Použije se místo barvy podle stavu. Neaktivní entity zůstanou v barvě motivu.',
-      keep_height: 'Karta se jen zvětšuje, ať okolní karty neposkakují.',
       intensity: 'Graf ukazuje historii této entity, například výkon. Prázdné: bez grafu.',
       start_time: 'Čas začátku průběhu. Prázdné: najde se v historii za posledních 24 hodin.',
       end_time: 'Očekávaný konec. Prázdné: odhadne se z dosavadního průběhu.',
@@ -298,6 +318,11 @@ const el = (tag, cls, parent) => {
   if (parent) parent.appendChild(e);
   return e;
 };
+/** Číslo ve formátu, který má uživatel v profilu HA; ostatní volby (podle jazyka, bez oddělovačů) použijí jazyk. */
+const NUMBER_LOCALES = { comma_decimal: 'en-US', decimal_comma: 'de', space_comma: 'cs', quote_decimal: 'de-CH', system: undefined };
+const formatNumber = (n, { language, number_format: format } = {}) => n.toLocaleString(
+  format in NUMBER_LOCALES ? NUMBER_LOCALES[format] : language, { maximumFractionDigits: 2, useGrouping: format !== 'none' },
+);
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 /** Kraje úseku mezi startem a cílem; entity mohou být nastavené i obráceně, třeba z automatizace. */
 const ordered = ({ start, target }) => (start !== null && target !== null && start > target ? [target, start] : [start, target]);
@@ -317,7 +342,7 @@ const toPoint = (p) => {
 };
 /* ---------- kontrola konfigurace: drobné překlepy se opraví, neznámé volby se jen ohlásí ---------- */
 const ACTIONS = ['tap_action', 'hold_action', 'double_tap_action'];
-const ENTRY_KEYS = ['entity', 'value', 'name', 'attribute', 'unit', 'icon', 'show_icon', 'icon_color', 'state_color', 'show_name', 'font_size',
+const ENTRY_KEYS = ['entity', 'value', 'name', 'attribute', 'icon', 'show_icon', 'icon_color', 'state_color', 'show_name', 'font_size',
   'font_weight', 'color', 'name_font_size', 'name_color', ...ACTIONS];
 const POINT_KEYS = [...ENTRY_KEYS, 'label', 'label_position', 'show_value', 'show_handle', 'use_entity_range', 'current_limit',
   'block_font_size', 'line_color', 'position', 'entities'];
@@ -325,13 +350,13 @@ const INTERVAL_KEYS = ['from', 'to', 'label', 'line_color', 'block_font_size', '
 const GRAPH_KEYS = ['intensity', 'chart_type', 'axis', 'time_range', 'hours_to_show', 'start_time', 'end_time', 'width',
   'color_from', 'color_to', 'transparency', 'overlap', 'label_transparency',
   'max_height', 'max_layers', 'bar_gap'];
-const CARD_KEYS = ['title', ...KEYS, 'intervals', 'graph', 'unit', 'step', 'bar_height', 'current_color', 'target_color', 'line_color',
-  'font_size', 'layer_gap', 'short_stems', 'icon_color', 'state_color', 'show_icon', 'show_name', 'theme', 'keep_height',
-  'min_height', 'height', ...ACTIONS];
-// volby, které mají smysl jen u bodů s úchytem
-const HANDLE_KEYS = ['show_handle', 'use_entity_range', 'current_limit'];
+const CARD_KEYS = ['title', ...KEYS, 'intervals', 'graph', 'step', 'bar_height', 'current_color', 'target_color', 'line_color',
+  'font_size', 'layer_gap', 'short_stems', 'icon_color', 'state_color', 'show_icon', 'show_name', 'theme',
+  'height', 'min_height', 'max_height', ...ACTIONS];
+// volby, které mají smysl jen u některých bodů
+const ONLY_AT = { show_handle: ['start', 'target'], current_limit: ['start', 'target'], use_entity_range: ['start', 'current', 'target'] };
 // volby, které do konfigurace karet přidává sám Home Assistant
-const HA_KEYS = ['type', 'view_layout', 'layout_options', 'grid_options', 'visibility', 'card_mod'];
+const HA_KEYS = ['type', 'view_layout', 'layout_options', 'grid_options', 'visibility', 'card_mod', 'disabled', 'metadata'];
 const ENUMS = {
   position: ['above', 'below', 'auto'], current_limit: ['none', 'min', 'max'], label_position: ['above', 'inline'],
   chart_type: ['bar', 'line'], overlap: ['none', 'tips', 'full'],
@@ -397,9 +422,7 @@ const sanitize = (config) => {
   const point = (p, where) => {
     if (!p || typeof p !== 'object') return p;
     const out = fix(p, POINT_KEYS, where);
-    if (where !== 'start' && where !== 'target') {
-      for (const key of HANDLE_KEYS.filter((x) => x in out)) report(unknown, where, 'key_handle_only', key);
-    }
+    for (const key of Object.keys(ONLY_AT).filter((x) => x in out && !ONLY_AT[x].includes(where))) report(unknown, where, 'key_not_here', key);
     if (out.entities) out.entities = entries(out.entities, `${where}, entities`);
     return out;
   };
@@ -428,14 +451,15 @@ const normalize = (config) => {
   }
   return c;
 };
-/** Bod (start nebo target), z jehož entity se bere konec rozsahu bound (min nebo max); undefined = platí nastavená hodnota. */
+/**
+ * Bod, z jehož entity se bere konec rozsahu bound (min nebo max); undefined = platí nastavená hodnota. Aktuální hodnota dává
+ * oba konce, start a cíl ten svůj, a když druhý z nich není entita, tak oba.
+ */
 const RANGE_FROM = { min: ['start', 'target'], max: ['target', 'start'] };
 const rangeOwner = (c, bound) => {
   const [own, other] = RANGE_FROM[bound];
-  const on = (k) => flag(c[k].use_entity_range, undefined, false) && controlled(c[k]);
-  if (on(own)) return own;
-  const used = !!c[own].entity || !isEmpty(c[own].value);
-  return !used && on(other) ? other : undefined;
+  const on = (k) => flag(c[k].use_entity_range, undefined, false) && (k === 'current' ? !!c[k].entity : controlled(c[k]));
+  return on('current') ? 'current' : on(own) ? own : !c[own].entity && on(other) ? other : undefined;
 };
 const isKnown = (c, k) => !!c[k].entity || !isEmpty(c[k].value) || !!(k in RANGE_FROM && rangeOwner(c, k));
 const source = (p) => {
@@ -480,13 +504,27 @@ const flag = (own, card, fallback) => {
   if (v === undefined || v === '' || v === 'inherit') return fallback;
   return !(v === false || v === 'no' || v === 'false');
 };
-// state-badge HA načítá až s některými kartami, proto se o něj v případě potřeby požádá
-let badgeRequested = false;
-const loadStateBadge = () => {
-  if (badgeRequested || customElements.get('state-badge') || !window.loadCardHelpers) return;
-  badgeRequested = true;
+// některé prvky HA načítá až s kartami, které je používají, proto se o ně v případě potřeby požádá
+let requested = false;
+const loadHaElement = (tag) => {
+  if (requested || customElements.get(tag) || !window.loadCardHelpers) return;
+  requested = true;
   window.loadCardHelpers().then((h) => h.createCardElement({ type: 'entities', entities: [] }));
 };
+/** Klepnutí, podržení a dvojklik rozpozná stejný prvek HA jako u vestavěných karet (kruh při podržení, zrušení posunutím). */
+const bindHaActions = (target, options) => {
+  const bind = () => {
+    const handler = document.body.querySelector('action-handler') || el('action-handler', '', document.body);
+    handler.bind(target, options);
+  };
+  if (customElements.get('action-handler')) {
+    bind();
+  } else {
+    loadHaElement('action-handler');
+    customElements.whenDefined('action-handler').then(bind);
+  }
+};
+const hasAction = (action) => !!action && action.action !== 'none';
 // barvy, které používá sám slider; nabízejí se v editoru vedle standardních barev HA
 const SLIDER_FILL = 'var(--control-slider-color, var(--state-icon-color, #44739e))';
 const CARD_BACKGROUND = 'var(--ha-card-background, var(--card-background-color, #fff))';
@@ -1284,6 +1322,9 @@ const arrange = (ctx, points, intervals, { far = false, nest = true, tight = fal
   return { above, below, size, hidden, crossed, cover: graph && overlap !== 'none' ? cover() : 0, height: above.extent + below.extent, cost: [Math.round(above.extent + below.extent - (layers ? 0 : size / 2) + shift + raise + 6 * swaps + 2 * depth)] };
 };
 
+// náhled karty hlásí editoru, na jakou výšku musel zmenšit graf (null = vešel se); kolik místa zbude, záleží na popiscích
+const previews = new EventTarget();
+
 class IntervalSliderCard extends HTMLElement {
   static getStubConfig() {
     return { min: { value: 0 }, start: { value: 20 }, current: { value: 45 }, target: { value: 80 }, max: { value: 100 } };
@@ -1294,6 +1335,7 @@ class IntervalSliderCard extends HTMLElement {
   }
 
   setConfig(config) {
+    this._raw = JSON.stringify(config);
     const { config: fixed, notes, unknown } = sanitize(config);
     const c = normalize(fixed);
     this._notes = notes;
@@ -1320,7 +1362,7 @@ class IntervalSliderCard extends HTMLElement {
     for (const k of ['start', 'target']) {
       const attribute = this._ctrlInfo(k)?.attribute;
       const t = this._src[k];
-      if (attribute && t?.entity && !t.attribute) this._src[k] = { ...t, attribute };
+      if (attribute && t?.entity && !t.attribute) this._src[k] = { ...t, attribute, implied: true };
     }
     this._overlap = ENUMS.overlap.includes(c.graph.overlap) ? c.graph.overlap : GRAPH_DEFAULTS.overlap;
     this._graphMode = Object.fromEntries(['axis', 'time_range', 'width']
@@ -1337,7 +1379,7 @@ class IntervalSliderCard extends HTMLElement {
       this._syncTemplates();
       this._syncHistory();
     }
-    if (!old || old.themes !== hass.themes || old.locale !== hass.locale || this._ids.some((id) => old.states[id] !== hass.states[id])) {
+    if (!old || ['themes', 'locale', 'formatEntityState', 'formatEntityAttributeValue'].some((k) => old[k] !== hass[k]) || this._ids.some((id) => old.states[id] !== hass.states[id])) {
       this._update();
     }
   }
@@ -1477,7 +1519,7 @@ class IntervalSliderCard extends HTMLElement {
     const missing = this._ids.filter((id) => !hass.states[id]).map((id) => ['warning',
       hass.localize?.('ui.panel.lovelace.warning.entity_not_found', { entity: id }) || `${t.entity_not_found}: ${id}`]);
     const invalid = KEYS.map((k) => this._src[k])
-      .filter((src) => src?.entity && !src.bound && hass.states[src.entity] && this._read(src) === null)
+      .filter((src) => src?.entity && !src.bound && hass.states[src.entity] && this._read(src) === null && !this._isDown(src))
       .map((src) => ['warning', t.not_numeric(src.entity, hass.states[src.entity].state)]);
     const failed = [...this._templates].filter(([template]) => this._results.get(template)?.error)
       .map(([template, where]) => ['warning', t.template_error(where, this._results.get(template).error)]);
@@ -1494,7 +1536,7 @@ class IntervalSliderCard extends HTMLElement {
     // rozsah převzatý ze startu nebo cíle smí být nulový (start = cíl), nastavený min a max ne
     // dokud nejsou známé všechny body ze šablon, rozsah se nehodnotí
     const pending = templated.some(([, r]) => !r);
-    const range = pending || max > min || (max === min && !(this._src.min && this._src.max)) ? [] : [['warning', t.bad_range(max, min)]];
+    const range = pending || KEYS.some((k) => this._isDown(this._src[k])) || max > min || (max === min && !(this._src.min && this._src.max)) ? [] : [['warning', t.bad_range(max, min)]];
     const handles = Object.entries(HANDLE_BOUND)
       .filter(([k, bound]) => this._showHandle[k] && this._ctrl[k].info && !this._src[bound])
       .map(([k, bound]) => ['warning', t.handle_off(t.points[k], t.points[bound])]);
@@ -1573,10 +1615,10 @@ class IntervalSliderCard extends HTMLElement {
     this._ho = thin ? 0 : 8; // úchyt širokého slideru je zanořený do vyplněné části
     this._thinT = thin ? t : 0;
     Object.entries({
-      '--rsc-box': thin ? `${Math.max(16, 3 * t)}px` : wide ? `${t}px` : 'var(--control-slider-thickness, 36px)',
+      '--rsc-box': thin ? `${Math.max(16, 3 * t)}px` : wide ? `${t}px` : `var(--control-slider-thickness, ${BAR_HEIGHT}px)`,
       '--rsc-track': thin ? `${t}px` : 'var(--rsc-box)',
       '--rsc-seg-radius': thin ? '9999px' : 'var(--ha-border-radius-md, 8px)',
-      '--rsc-radius': thin ? '9999px' : 'var(--control-slider-border-radius, var(--ha-border-radius-lg, 12px))',
+      '--rsc-radius': thin ? '9999px' : 'var(--ha-card-features-border-radius, var(--ha-border-radius-lg, 12px))',
       '--rsc-bg': 'var(--control-slider-background, var(--disabled-color))',
       '--rsc-bg-opacity': 'var(--control-slider-background-opacity, 0.2)',
       ...(thin ? { '--rsc-hsize': `${3 * t}px` } : {}),
@@ -1589,13 +1631,14 @@ class IntervalSliderCard extends HTMLElement {
     this._alerts = el('div', 'alerts', content);
     this._alertKey = '';
     this._fitLevel = 0;
-    this._maxStage = null;
-    if (ACTIONS.some((a) => c[a])) {
-      this._bindActions(card, c, {
-        tap: { action: 'none' },
-        accept: (e) => !e.composedPath().some((n) => n.tagName === 'HA-ALERT' || ['block', 'thumb', 'bar'].some((x) => n.classList?.contains(x))),
-      });
-    }
+    // akce karty platí mimo popisky, posuvník a upozornění
+    const cardActions = ACTIONS.some((a) => hasAction(c[a]));
+    if (cardActions) this._bindActions(card, c);
+    const shield = (node) => {
+      if (cardActions) ['touchstart', 'touchend', 'touchcancel', 'mousedown', 'click', 'keydown'].forEach((n) => node.addEventListener(n, (e) => e.stopPropagation()));
+      return node;
+    };
+    shield(this._alerts);
 
     this._ro?.disconnect();
     this._stage = el('div', `stage ${thin ? 'thin' : 'wide'}`, content);
@@ -1608,7 +1651,7 @@ class IntervalSliderCard extends HTMLElement {
       g.setAttribute('class', cls);
       return g;
     });
-    this._bar = el('div', 'bar', this._stage);
+    this._bar = shield(el('div', 'bar', this._stage));
     this._bar.addEventListener('click', (e) => this._tapBar(e));
     const track = el('div', 'track', this._bar);
     this._segTgt = el('div', 'seg tgt', track);
@@ -1617,7 +1660,7 @@ class IntervalSliderCard extends HTMLElement {
     this._showHandle = { start: flag(c.start.show_handle, undefined, true), target: flag(c.target.show_handle, undefined, true) };
     this._thumbs = {};
     ['start', 'target'].forEach((k) => {
-      const th = el('button', `thumb ${k}`, this._stage);
+      const th = shield(el('button', `thumb ${k}`, this._stage));
       th.setAttribute('role', 'slider');
       this._thumbs[k] = th;
       this._bindThumb(k, th);
@@ -1628,11 +1671,12 @@ class IntervalSliderCard extends HTMLElement {
     ['intensity', 'start_time', 'end_time'].forEach((key) => c.graph[key] && ids.add(c.graph[key]));
 
     const block = (caption, values, fontSize) => {
-      const node = el('div', 'block', this._stage);
+      const node = shield(el('div', 'block', this._stage));
       if (fontSize) node.style.fontSize = cssSize(fontSize);
       const captionNode = caption && el('div', 'caption', node);
       const rows = values.map((cfg) => {
-        const clickable = !!cfg.entity || ACTIONS.some((a) => cfg[a]);
+        const actions = { ...cfg, tap_action: cfg.tap_action || (cfg.entity ? { action: 'more-info' } : undefined) };
+        const clickable = ACTIONS.some((a) => hasAction(actions[a]));
         const row = el(clickable ? 'button' : 'div', 'row', node);
         if (cfg.entity) ids.add(cfg.entity);
         let icon;
@@ -1642,7 +1686,7 @@ class IntervalSliderCard extends HTMLElement {
         if (flag(cfg.show_icon, c.show_icon, true) && cfg.icon !== false && (cfg.entity || cfg.icon)) {
           if (cfg.entity && (byState || iconColor)) {
             // state-badge barví ikonu stejně jako HA: podle motivu, stavu, baterie, barvy světla; zvolenou barvu dá jen aktivní entitě
-            loadStateBadge();
+            loadHaElement('state-badge');
             icon = el('state-badge', 'icon', row);
             icon.stateColor = byState; // starší verze HA
           } else {
@@ -1658,7 +1702,7 @@ class IntervalSliderCard extends HTMLElement {
         const value = el('span', 'value', row);
         if (cfg.font_size) value.style.fontSize = size(cfg.font_size);
         if (cfg.font_weight) value.style.fontWeight = cfg.font_weight;
-        if (clickable) this._bindActions(row, cfg);
+        if (clickable) this._bindActions(row, actions);
         return { cfg, value, icon, iconColor, byState, name };
       });
       return { node, rows, caption, captionNode };
@@ -1686,8 +1730,10 @@ class IntervalSliderCard extends HTMLElement {
   _paint() {
     const c = this._config;
     // výchozí barva jako slider v Tile kartě: barva ikon stavu a podklad z téže barvy s 20% krytím
-    const cur = ownColor(this._val(c.current_color)) || SLIDER_FILL;
-    const tgt = ownColor(this._val(c.target_color)) || cur;
+    // nedostupná entita: posuvník zešedne jako v HA
+    const down = ['start', 'current', 'target'].some((k) => this._isDown(this._src[k])) && 'var(--state-unavailable-color, var(--disabled-color))';
+    const cur = down || ownColor(this._val(c.current_color)) || SLIDER_FILL;
+    const tgt = down || ownColor(this._val(c.target_color)) || cur;
     Object.entries({
       '--rsc-line': color(this._val(c.line_color)) || SLIDER_COLORS.expected,
       '--rsc-current': cur,
@@ -1732,6 +1778,13 @@ class IntervalSliderCard extends HTMLElement {
     return isNum(raw) ? Number(raw) : null;
   }
 
+  /** Entita bodu je nedostupná nebo zrovna nemá hodnotu, kterou úchyt ovládá (vypnuté topení). */
+  _isDown(src) {
+    if (!src?.entity || src.bound) return false;
+    const st = this._hass.states[src.entity];
+    return isDown(st) || (!!st && !!src.implied && this._read(src) === null);
+  }
+
   /** Entita a služba, kterou ovládá úchyt bodu (start nebo target). */
   _ctrlInfo(key) {
     const src = this._src[key];
@@ -1746,7 +1799,7 @@ class IntervalSliderCard extends HTMLElement {
     const info = this._ctrlInfo(key);
     const a = (info && this._hass.states[info.entity]?.attributes) || {};
     const fan = !!info && domainOf(info.entity) === 'fan';
-    const step = Math.abs(Number(fan ? a.percentage_step : this._config.step || a.step || a.target_temp_step)) || 1;
+    const step = Math.abs(Number(fan ? a.percentage_step : this._config.step || a.step || a.target_temp_step || a.target_humidity_step)) || 1;
     const { min: eMin, max: eMax } = info ? entityRange(info.entity, a) : { min: null, max: null };
     let lo = Math.max(v.min, eMin ?? v.min);
     let hi = Math.min(v.max, eMax ?? v.max);
@@ -1794,20 +1847,36 @@ class IntervalSliderCard extends HTMLElement {
     this._layout();
   }
 
-  /** Společná jednotka bodů: přepsaná v konfiguraci, jinak podle current. */
+  /** Společná jednotka bodů, které vlastní nemají (číslo, šablona, entita bez jednotky). */
   _unit() {
-    if (this._config.unit) return this._config.unit;
     for (const k of ['current', 'target', 'start', 'max', 'min']) {
       const src = this._src[k];
       const st = src?.entity && this._hass.states[src.entity];
       if (!st) continue;
       const domain = domainOf(src.entity);
       const unit = !src.attribute ? st.attributes.unit_of_measurement
-        : domain === 'climate' ? this._hass.config?.unit_system?.temperature
-          : inPercent(src.entity) ? '%' : null;
+        : ['climate', 'water_heater'].includes(domain) ? this._hass.config?.unit_system?.temperature
+          : isPercentage(src.entity) || domain === 'humidifier' ? '%' : null;
       if (unit) return unit;
     }
     return '';
+  }
+
+  /** Hodnota bodu s jednotkou: u entity ji formátuje HA (přesnost, formát čísel uživatele), jinak se použije stejný formát čísel. */
+  _formatPoint(key, n) {
+    const src = this._src[key];
+    const st = src?.entity && this._hass.states[src.entity];
+    const attribute = src?.bound ? CONTROLS[domainOf(src.entity)]?.[2] : src?.attribute;
+    if (st && n === null) return this._hass.formatEntityState?.(st) ?? st.state;
+    if (st && attribute) {
+      const text = this._hass.formatEntityAttributeValue?.(st, attribute, n);
+      if (text) return text;
+    } else if (st) {
+      // stav beze změny, ať zůstanou i koncové nuly
+      const text = this._hass.formatEntityState?.(st, !src.bound && Number(st.state) === n ? st.state : String(n));
+      if (text) return st.attributes.unit_of_measurement ? text : `${text} ${this._unit()}`.trim();
+    }
+    return `${formatNumber(n, this._hass.locale)} ${this._unit()}`.trim();
   }
 
   _format(cfg) {
@@ -1815,18 +1884,11 @@ class IntervalSliderCard extends HTMLElement {
     // u bodu s entitou šablona mění jen text; při posouvání úchytu se ukazuje nastavovaná hodnota
     const moving = primary && (this._drag?.key === primary || (this._pending[primary] ?? null) !== null);
     if (primary ? cfg.entity && isTemplate(cfg.value) && !moving : !isEmpty(cfg.value)) {
-      if (this._results.get(cfg.value)?.error) return this._t.template_failed;
-      const text = asText(this._val(cfg.value));
-      return text && cfg.unit ? `${text} ${cfg.unit}` : text;
+      return this._results.get(cfg.value)?.error ? this._t.template_failed : asText(this._val(cfg.value));
     }
-    if (primary) {
-      const n = this._values[cfg.primary];
-      const digits = this._hass.entities?.[cfg.entity]?.display_precision ?? 2;
-      return `${n.toLocaleString(this._hass.locale?.language, { maximumFractionDigits: digits })} ${this._unit()}`.trim();
-    }
+    if (primary) return this._formatPoint(primary, this._isDown(this._src[primary]) ? null : this._values[primary]);
     const st = this._hass.states[cfg.entity];
     if (!st) return this._t.entity_not_found;
-    if (cfg.unit) return `${cfg.attribute ? st.attributes[cfg.attribute] : st.state} ${cfg.unit}`;
     if (cfg.attribute) {
       return this._hass.formatEntityAttributeValue?.(st, cfg.attribute) ?? String(st.attributes[cfg.attribute]);
     }
@@ -1880,9 +1942,12 @@ class IntervalSliderCard extends HTMLElement {
       p.mode = null;
       // náhradní konec rozsahu (min nebo max bez známé hodnoty) se jako hodnota bodu neukazuje
       const known = p.key === 'min' ? this._bounded.start : p.key === 'max' ? this._bounded.target : v[p.key] !== null;
-      if (!p.show || !known) return false;
+      const down = this._isDown(this._src[p.key]);
+      if (!p.show || !(known || down)) return false;
       this._measure(p);
-      p.mid = ctx.X(v[p.key]);
+      // nedostupný bod nemá polohu, popisek zůstane na svém konci posuvníku
+      const place = { min: v.min, start: v.min, current: v.start ?? v.min, target: v.max, max: v.max }[p.key];
+      p.mid = ctx.X(down ? place : v[p.key]);
       p.x1 = p.x2 = p.mid;
       placeBlock(ctx, p);
       return true;
@@ -1992,7 +2057,7 @@ class IntervalSliderCard extends HTMLElement {
     const card = this._card.getBoundingClientRect();
     const stage = this._stage.getBoundingClientRect();
     const scale = card.width / this._card.offsetWidth || 1;
-    return (stage.top - card.top) / scale + 16;
+    return (stage.top - card.top) / scale + (parseFloat(getComputedStyle(this._stage.parentNode).paddingBottom) || 0);
   }
 
   _layout() {
@@ -2001,7 +2066,8 @@ class IntervalSliderCard extends HTMLElement {
     if (!W) return;
     const c = this._config;
     const fixed = Number(c.height) || 0;
-    const budget = fixed ? fixed - this._chrome() : Infinity;
+    const limit = fixed || Number(c.max_height) || 0;
+    const budget = limit ? limit - this._chrome() : Infinity;
     const graph = this._graphData(W);
     const px = Number(c.graph.max_height) || Infinity;
     const layers = Math.max(0, Math.round(Number(c.graph.max_layers) || 0));
@@ -2011,7 +2077,7 @@ class IntervalSliderCard extends HTMLElement {
     if (this._drag && sizes.includes(this._graphSize)) sizes = [this._graphSize];
     let cap = px; // nejvyšší graf, který dovolí nastavení a pevná výška karty
     // začne se o stupeň níž, než vyšlo minule, ať se nepočítá všechno znovu
-    let level = fixed && this._width === W ? Math.max(0, this._fitLevel - 1) : 0;
+    let level = limit && this._width === W ? Math.max(0, this._fitLevel - 1) : 0;
     let drop = 0;
     this._width = W;
     let result;
@@ -2028,11 +2094,15 @@ class IntervalSliderCard extends HTMLElement {
       else break;
     }
     this._fitLevel = level;
+    if (this.preview) {
+      const detail = { config: this._raw, size: graph && !auto && cap < px ? Math.round(result.plan.size) : null };
+      previews.dispatchEvent(new CustomEvent('graph', { detail }));
+    }
     let { size } = result.plan;
     this._graphSize = size;
     if (graph && auto) {
       // bez omezení výšky graf vyplní zbytek pevné nebo minimální výšky karty a při plném překryvu i místo mezi popisky
-      const wanted = fixed ? budget : (Number(c.min_height) || 0) - this._chrome();
+      const wanted = fixed ? budget : Math.min(budget, (Number(c.min_height) || 0) - this._chrome());
       const spare = Math.floor((wanted - result.height) / (graph.above + graph.below));
       // vyšší graf může odsunout i popisky, proto se zkouší postupně menší přírůstky a nakonec původní výška
       for (const part of spare > 0 ? [1, 0.75, 0.5, 0.25, 0] : []) {
@@ -2047,29 +2117,15 @@ class IntervalSliderCard extends HTMLElement {
     this._drawGraph(result.ctx, result.plan, graph, size);
     this._drawLabels(result.ctx, result.plan);
     this._drawBar(result.ctx, result.plan);
-    this._applyHeight(W, result.height);
+    this._applyHeight();
   }
 
-  /** Pevná výška, minimální výška a podržení nejvyšší dosažené výšky. */
-  _applyHeight(W, height) {
-    const c = this._config;
-    this._card.style.height = c.height ? `${Number(c.height)}px` : '';
-    let min = 0;
-    if (!c.height && c.keep_height) {
-      const key = `interval-slider-card:${W}:${JSON.stringify(c)}`;
-      if (this._maxStage?.key !== key) {
-        let saved = 0;
-        try { saved = Number(window.localStorage.getItem(key)) || 0; } catch { /* bez úložiště jen po dobu zobrazení */ }
-        this._maxStage = { key, height: saved };
-      }
-      if (height > this._maxStage.height) {
-        this._maxStage.height = height;
-        try { window.localStorage.setItem(key, height); } catch { /* viz výše */ }
-      }
-      min = this._maxStage.height;
-    }
-    if (!c.height && c.min_height) min = Math.max(min, Number(c.min_height) - this._chrome());
-    this._stage.style.minHeight = min ? `${min}px` : '';
+  /** Pevná, minimální nebo maximální výška karty. */
+  _applyHeight() {
+    const { height, min_height: min, max_height: max } = this._config;
+    const px = (v) => (Number(v) ? `${Number(v)}px` : '');
+    Object.assign(this._card.style, { height: px(height), maxHeight: height ? '' : px(max) });
+    this._stage.style.minHeight = !height && Number(min) ? `${Math.max(0, Number(min) - this._chrome())}px` : '';
   }
 
   _line(x1, y1, x2, y2, stroke) {
@@ -2243,7 +2299,7 @@ class IntervalSliderCard extends HTMLElement {
       th.setAttribute('aria-valuemin', range.lo);
       th.setAttribute('aria-valuemax', range.hi);
       th.setAttribute('aria-valuenow', value);
-      th.setAttribute('aria-valuetext', `${value.toLocaleString(this._hass.locale?.language)} ${this._unit()}`.trim());
+      th.setAttribute('aria-valuetext', this._formatPoint(key, value));
     };
     // úchyty jsou zanořené do vyplněné části: na jejím levém kraji doprava, na pravém doleva
     const left = (value) => Math.min(X(value ?? v.min) + this._ho, ctx.W - INSET - this._ho);
@@ -2314,14 +2370,16 @@ class IntervalSliderCard extends HTMLElement {
       t.setPointerCapture(e.pointerId);
       const key = this._pickThumb(own, e.clientX);
       if (key) grab(key, e.clientX);
-      else this._drag = { key: null, x: e.clientX };
+      else this._drag = { key: null };
+      this._drag.x = e.clientX;
     });
     t.addEventListener('pointermove', (e) => {
       if (!this._drag || !t.hasPointerCapture(e.pointerId)) return;
-      if (!this._drag.key) {
-        const { x } = this._drag;
-        if (Math.abs(e.clientX - x) < 3) return;
-        grab(e.clientX < x ? 'start' : 'target', x);
+      if (!this._drag.moved) {
+        // jako v HA: úchyt se pohne až po 10 px do strany, svislý tah posouvá stránku
+        const { key, x } = this._drag;
+        if (Math.abs(e.clientX - x) < 10) return;
+        if (!key) grab(e.clientX < x ? 'start' : 'target', x);
       }
       move(e);
     });
@@ -2388,44 +2446,13 @@ class IntervalSliderCard extends HTMLElement {
     this._update();
   }
 
-  _bindActions(target, cfg, { tap = { action: 'more-info' }, accept } = {}) {
-    let timer;
-    let waiting;
-    let held = false;
-    // akce (more-info, navigate, url, toggle, perform-action...) provede samo HA
-    const fire = (action) => this.dispatchEvent(new CustomEvent('hass-action', {
-      bubbles: true,
-      composed: true,
-      detail: {
-        action,
-        config: {
-          entity: cfg.entity,
-          tap_action: cfg.tap_action || tap,
-          hold_action: cfg.hold_action || { action: 'none' },
-          double_tap_action: cfg.double_tap_action || { action: 'none' },
-        },
-      },
-    }));
-    const cancel = () => clearTimeout(timer);
-    target.addEventListener('pointerdown', (e) => {
-      held = false;
-      if (cfg.hold_action && (!accept || accept(e))) timer = setTimeout(() => { held = true; fire('hold'); }, 500);
-    });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach((n) => target.addEventListener(n, cancel));
-    target.addEventListener('click', (e) => {
-      if (accept && !accept(e)) return;
+  _bindActions(target, cfg) {
+    const config = { entity: cfg.entity, ...Object.fromEntries(ACTIONS.map((a) => [a, cfg[a] || { action: 'none' }])) };
+    bindHaActions(target, { hasHold: hasAction(cfg.hold_action), hasDoubleClick: hasAction(cfg.double_tap_action) });
+    // akci (more-info, navigate, url, toggle, perform-action...) provede samo HA
+    target.addEventListener('action', (e) => {
       e.stopPropagation();
-      if (held) {
-        held = false;
-      } else if (!cfg.double_tap_action) {
-        fire('tap');
-      } else if (waiting) {
-        clearTimeout(waiting);
-        waiting = null;
-        fire('double_tap');
-      } else {
-        waiting = setTimeout(() => { waiting = null; fire('tap'); }, 250);
-      }
+      this.dispatchEvent(new CustomEvent('hass-action', { bubbles: true, composed: true, detail: { action: e.detail.action, config } }));
     });
   }
 }
@@ -2454,6 +2481,8 @@ const colorSelector = (config, t) => {
 const withDefault = ({ ui_color: picker }, value) => ({ ui_color: { ...picker, default_color: value && colorText(value) } });
 // výchozí akce ukáže editor akcí jako zvolenou
 const action = (byDefault) => ({ ui_action: { default_action: byDefault } });
+// jako u vestavěných karet: podržení a dvojklik se přidávají tlačítkem
+const actionsSchema = ([tap, ...rest]) => [tap, { name: '', type: 'optional_actions', flatten: true, schema: rest }];
 const actionFields = (tap) => ({ tap_action: action(tap), hold_action: action('none'), double_tap_action: action('none') });
 // atributy, které jen popisují entitu; ve výběru atributu nejsou a kvůli nim samotným se pole nezobrazí
 const META_ATTRIBUTES = ['friendly_name', 'icon', 'entity_picture', 'unit_of_measurement', 'device_class', 'state_class',
@@ -2474,7 +2503,7 @@ const group = (name, title, schema) => only(schema.some((f) => f.visible !== fal
 // pole vedle sebe, v úzkém editoru pod sebou
 const row = (name, schema) => ({ type: 'grid', name, flatten: true, column_min_width: '160px', schema });
 
-const makeSchema = (config, t, states) => {
+const makeSchema = (config, t, states, graphSize) => {
   const colors = colorSelector(config, t);
   const lineColors = withDefault(colors, config.line_color || CARD_DEFAULTS.line_color);
   const iconColors = withDefault(colors, config.icon_color);
@@ -2492,7 +2521,7 @@ const makeSchema = (config, t, states) => {
   const iconShown = { field: 'show_icon', operator: 'in', value: flag(config.show_icon, undefined, true) ? ['yes', 'inherit'] : ['yes'] };
   const items = {
     [LIST_SELECTOR]: {
-      groups: [{ name: 'actions_group', title: t.groups.actions, fields: ACTIONS }],
+      actions: t.groups.actions,
       multiple: true,
       label_field: 'entity',
       description_field: 'name',
@@ -2512,7 +2541,7 @@ const makeSchema = (config, t, states) => {
       }),
     },
   };
-  const actions = (name, title, tap) => group(name, title, Object.entries(actionFields(tap)).map(([key, selector]) => sel(key, selector)));
+  const actions = (name, title, tap) => group(name, title, actionsSchema(Object.entries(actionFields(tap)).map(([key, selector]) => sel(key, selector))));
   const known = (name) => isKnown(config, name);
   const handleOn = (name) => {
     const p = config[name];
@@ -2521,7 +2550,8 @@ const makeSchema = (config, t, states) => {
   const section = (name, title, { handle = false } = {}) => {
     // konec rozsahu převzatý z entity: hodnota je vidět, ale nejde měnit
     const taken = name in RANGE_FROM && !!rangeOwner(config, name);
-    const own = (field) => (taken ? { ...field, disabled: true } : field);
+    const owner = taken && states[config[rangeOwner(config, name)].entity];
+    const own = (field) => (taken ? { ...field, disabled: true, help: undefined } : field);
     const p = taken ? { ...config[name], entity: undefined } : config[name];
     const exists = known(name);
     const main = exists && flag(p.show_value, undefined, true);
@@ -2529,15 +2559,18 @@ const makeSchema = (config, t, states) => {
     const icon = main && flag(p.show_icon, config.show_icon, true);
     const inline = main && !!p.label && p.label_position === 'inline';
     const canControl = handle && controlled(p);
+    // převzetí z aktuální hodnoty dává oba konce, u startu a cíle by pak volba nic nedělala
+    const fromCurrent = rangeOwner(config, 'min') === 'current';
+    const rangeOffered = name === 'current' ? fromCurrent || (!!p.entity && hasRange(states[p.entity])) : canControl && !fromCurrent;
     return {
       type: 'expandable',
       name,
       title,
       schema: [
-        own({ ...sel('entity', { entity: {} }), ...(handle && { help: t.controls_help }) }),
+        { ...own(sel('entity', { entity: {} })), help: taken ? t.range_from(owner?.attributes.friendly_name || config[rangeOwner(config, name)].entity) : handle ? t.controls_help : undefined },
         only(p.entity && (p.attribute || hasAttributes(states[p.entity])), { ...sel('attribute', ATTRIBUTE), context: ATTRIBUTE_CONTEXT }),
         own(sel('value', MULTILINE)),
-        ...(handle ? [only(canControl, { ...sel('use_entity_range', BOOL), help: t.range_help[name] })] : []),
+        ...(t.range_help[name] ? [only(rangeOffered, { ...sel('use_entity_range', BOOL), help: t.range_help[name] })] : []),
         only(exists, sel('show_value', BOOL)),
         ...(handle ? [only(canControl, { ...sel('show_handle', BOOL), help: known(HANDLE_BOUND[name]) ? undefined : t.handle_needs(t.points[HANDLE_BOUND[name]]) }),
           only(handleOn(name) && known('current'), sel('current_limit', choice(t.limits)))] : []),
@@ -2617,6 +2650,7 @@ const makeSchema = (config, t, states) => {
         only(on, sel('transparency', PERCENT)),
         only(on, group('size_group', t.groups.graph_size, [
           only(timed, sel('width', choice(t.widths))),
+          only(graphSize !== null, sel('graph_notice', { [NOTICE_SELECTOR]: { text: t.graph_too_high(graphSize) } })),
           sel('max_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
           sel('max_layers', { number: { mode: 'box', min: 0, step: 1 } }),
           only(graph.chart_type === 'bar', sel('bar_gap', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } })),
@@ -2633,27 +2667,33 @@ const makeSchema = (config, t, states) => {
       sel('line_color', colors),
       sel('short_stems', BOOL),
       sel('layer_gap', { number: { mode: 'box', min: 0, step: 'any' } }),
-      group('height_group', t.groups.height, [
-        sel('height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
-        only(!config.height, sel('min_height', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } })),
-        only(!config.height, sel('keep_height', BOOL)),
+      row('height_row', [
+        sel('height_value', { number: { mode: 'box', min: 0, step: 1, unit_of_measurement: 'px' } }),
+        sel('height_mode', choice(t.height_modes)),
       ]),
     ]),
     actions('card_actions_group', t.groups.card_actions, 'none'),
   ];
 };
-// kolik jednořádkových vrstev se vejde do pevné výšky
-const layersHelp = (c, t) => {
-  const height = Number(c.height);
-  if (!height) return t.height_empty;
+/** Výška karty má v editoru jedno pole a druh, v konfiguraci má každý druh vlastní volbu. */
+const HEIGHT_KEYS = { fixed: 'height', max: 'max_height', min: 'min_height' };
+const heightMode = (c) => Object.keys(HEIGHT_KEYS).find((mode) => c[HEIGHT_KEYS[mode]]);
+/** Místo nad posuvníkem a pod ním, které zbude při pevné nebo maximální výšce karty; Infinity = bez omezení. */
+const roomAround = (c) => {
+  const limit = Number(c.height) || Number(c.max_height);
+  if (!limit) return Infinity;
   const thickness = Number(c.bar_height);
-  let bar = 36;
+  let bar = BAR_HEIGHT;
   if (thickness >= 20 && thickness <= 80) bar = thickness;
   else if (thickness >= 2 && thickness <= 8) bar = Math.max(16, 3 * thickness);
+  return limit - 32 - (c.title ? 49 : 0) - bar;
+};
+const heightHelp = (c, mode, t) => {
+  const room = roomAround(c);
+  if (room === Infinity) return t.height_help[mode];
+  // kolik jednořádkových vrstev se vejde
   const gap = Number(c.layer_gap ?? CARD_DEFAULTS.layer_gap);
-  const room = height - 32 - (c.title ? 49 : 0) - bar - 2 * 16;
-  const layers = Math.max(0, Math.floor((room + gap) / (20 + gap)));
-  return t.height_layers(layers);
+  return `${t.height_help[mode]} ${t.height_layers(Math.max(0, Math.floor((room - 2 * GAP + gap) / (GRAPH.LAYER + gap))))}`;
 };
 const thicknessOk = (t) => (t >= 2 && t <= 8) || (t >= 20 && t <= 80);
 // výchozí hodnoty, které se do konfigurace nezapisují
@@ -2662,7 +2702,7 @@ const POINT_DEFAULTS = {
   show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit',
 };
 const INTERVAL_DEFAULTS = { position: 'auto', layer: 'auto' };
-const CARD_DEFAULTS = { show_name: false, show_icon: true, state_color: true, line_color: 'expected', layer_gap: 8, keep_height: false };
+const CARD_DEFAULTS = { show_name: false, show_icon: true, state_color: true, line_color: 'expected', layer_gap: 8 };
 const ENTRY_DEFAULTS = { show_name: 'inherit', show_icon: 'inherit', state_color: 'inherit' };
 const cleanEntry = (e) => compact(e, ENTRY_DEFAULTS);
 // pevné pořadí intervalů v editoru: podle začátku, pak podle konce
@@ -2691,6 +2731,16 @@ class WrappedSelector extends HTMLElement {
   });
 });
 
+/** Upozornění mezi poli formuláře. */
+const NOTICE_SELECTOR = 'interval_slider_notice';
+class NoticeSelector extends HTMLElement {
+  set selector(selector) {
+    this._alert = this._alert || el('ha-alert', '', this);
+    this._alert.alertType = 'warning';
+    this._alert.textContent = selector[NOTICE_SELECTOR].text;
+  }
+}
+
 /** Výběr hranice intervalu; hodnotu druhé hranice dostane v context a nenabízí ji. */
 const POINT_SELECTOR = 'interval_slider_point';
 class PointSelector extends WrappedSelector {
@@ -2708,23 +2758,22 @@ class PointSelector extends WrappedSelector {
   reportValidity() { return !this._required || (!isEmpty(this._value) && this._value !== this._other); }
 }
 
-/** Seznam entit; do okna položky doplní, co seznam HA nepředává: podmínky zobrazení polí, vazby mezi nimi a rozbalovací skupiny. */
+/** Seznam entit; do okna položky doplní, co seznam HA nepředává: podmínky zobrazení polí, vazby mezi nimi a skupinu akcí. */
 const LIST_SELECTOR = 'interval_slider_list';
 class ListSelector extends WrappedSelector {
   constructor() {
     super();
     this.addEventListener('show-dialog', ({ detail: { dialogParams: params } }) => {
       if (!params?.schema) return;
-      const { fields, groups } = this._selector[LIST_SELECTOR];
+      const { fields, actions } = this._selector[LIST_SELECTOR];
       const states = Object.values(this._hass.states);
       // atribut se nabízí jen u entit, které nějaký mají
       const withAttributes = { field: 'entity', operator: 'in', value: states.filter(hasAttributes).map((st) => st.entity_id) };
       const visible = { ...Object.fromEntries(Object.entries(fields).map(([name, f]) => [name, f.visible])),
         attribute: [fields.attribute.visible, { condition: 'or', conditions: [withAttributes, { field: 'attribute', operator: 'exists' }] }] };
       const all = params.schema.map((field) => ({ ...field, context: fields[field.name]?.context, visible: visible[field.name] }));
-      const grouped = groups.flatMap((g) => g.fields);
-      params.schema = [...all.filter((f) => !grouped.includes(f.name)),
-        ...groups.map((g) => group(g.name, g.title, all.filter((f) => g.fields.includes(f.name))))];
+      const isAction = (f) => ACTIONS.includes(f.name);
+      params.schema = [...all.filter((f) => !isAction(f)), group('actions_group', actions, actionsSchema(all.filter(isAction)))];
     });
   }
 
@@ -2736,6 +2785,19 @@ class ListSelector extends WrappedSelector {
 }
 
 class IntervalSliderCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this._onGraph = ({ detail: { config, size } }) => {
+      if (config !== JSON.stringify(this._config) || size === (this._graphSize ?? null)) return;
+      this._graphSize = size;
+      this._render();
+    };
+  }
+
+  connectedCallback() { previews.addEventListener('graph', this._onGraph); }
+
+  disconnectedCallback() { previews.removeEventListener('graph', this._onGraph); }
+
   setConfig(config) {
     const { config: fixed, notes } = sanitize(config);
     this._config = fixed;
@@ -2761,15 +2823,16 @@ class IntervalSliderCardEditor extends HTMLElement {
       this._form.addEventListener('focusout', () => this._checkThickness());
       this._form.computeLabel = (s) => (s.name === 'intervals' ? '' : this._t.labels[s.name] || s.title || s.name); // seznam pojmenovává nadpis jeho sekce
       this._form.computeHelper = (s) => {
-        if (s.help) return s.help;
+        if (s.help || s.disabled) return s.help;
         if (s.name === 'value') return this._t.value_help.point;
-        return s.name === 'height' ? layersHelp(this._config, this._t) : this._t.helpers[s.name];
+        return s.name === 'height_value' ? heightHelp(this._config, this._heightMode, this._t) : this._t.helpers[s.name];
       };
       this._form.addEventListener('value-changed', (e) => {
         e.stopPropagation();
         this._warn.hidden = true;
         const config = { ...e.detail.value };
         this._syncRange(config);
+        this._syncHeight(config);
         this._thicknessEdited = config.bar_height !== this._config.bar_height || this._thicknessEdited;
         config.graph = compact(config.graph || {}, GRAPH_DEFAULTS);
         if (!Object.keys(config.graph).length) delete config.graph;
@@ -2812,13 +2875,14 @@ class IntervalSliderCardEditor extends HTMLElement {
       data.intervals = sortIntervals(data.intervals).map((i) => ({ ...INTERVAL_DEFAULTS, ...shown(i), layer: String(i.layer ?? 'auto'), entities: entries(i.entities) }));
     }
     // schéma se předá, jen když se změnilo (jazyk, vzorky barev, skryté volby), jinak se formulář nepřekresluje celý
-    const schema = makeSchema(config, this._t, this._hass.states);
+    const schema = makeSchema(config, this._t, this._hass.states, this._graphSize ?? null);
     const key = JSON.stringify(schema);
     if (this._schemaKey !== key) {
       this._schemaKey = key;
       this._form.schema = schema;
     }
-    this._form.data = { ...CARD_DEFAULTS, ...data };
+    this._heightMode = heightMode(config) || this._heightMode || 'min';
+    this._form.data = { ...CARD_DEFAULTS, ...data, height_mode: this._heightMode, height_value: config[HEIGHT_KEYS[this._heightMode]] };
     // překlepy se jen ohlásí, do konfigurace se opravy dostanou až s pokynem uživatele
     if (this._fixes.length) {
       this._alert(this._t.editor_fixed(describe(this._t, this._fixes)));
@@ -2839,6 +2903,17 @@ class IntervalSliderCardEditor extends HTMLElement {
     this._warn.hidden = false;
   }
 
+  /** Pole a druh výšky převede na volbu konfigurace; dokud je uživatel nezmění, zůstane konfigurace, jak je. */
+  _syncHeight(config) {
+    const { height_value: value, height_mode: mode } = config;
+    delete config.height_value;
+    delete config.height_mode;
+    if (value === this._config[HEIGHT_KEYS[this._heightMode]] && mode === this._heightMode) return;
+    Object.values(HEIGHT_KEYS).forEach((key) => delete config[key]);
+    this._heightMode = mode || 'min';
+    config[HEIGHT_KEYS[this._heightMode]] = value || undefined;
+  }
+
   /** Konec rozsahu (min nebo max) z entity, null = není známý. */
   _bound(entity, bound) { return entityRange(entity, this._hass.states[entity]?.attributes)[bound]; }
 
@@ -2854,7 +2929,7 @@ class IntervalSliderCardEditor extends HTMLElement {
       if (!owner) continue;
       const { entity, value } = old[bound];
       const next = normalize(config);
-      const kept = entity || !isEmpty(value) || rangeOwner(next, bound) || !controlled(next[owner]);
+      const kept = entity || !isEmpty(value) || rangeOwner(next, bound) || next[owner].entity !== old[owner].entity;
       config[bound] = { ...config[bound], entity, value: kept ? value : this._bound(old[owner].entity, bound) };
     }
     for (const [k, bound] of Object.entries(HANDLE_BOUND)) {
@@ -2888,6 +2963,7 @@ if (!customElements.get('interval-slider-card')) {
   customElements.define('interval-slider-card-editor', IntervalSliderCardEditor);
   customElements.define(`ha-selector-${POINT_SELECTOR}`, PointSelector);
   customElements.define(`ha-selector-${LIST_SELECTOR}`, ListSelector);
+  customElements.define(`ha-selector-${NOTICE_SELECTOR}`, NoticeSelector);
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: 'interval-slider-card',

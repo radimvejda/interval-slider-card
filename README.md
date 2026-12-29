@@ -50,12 +50,12 @@ When `max` is missing, the range ends at `target` (or 100 without a target). A `
 range.
 
 `start` and `target` get a draggable handle when their entity is a `number`, `input_number`,
-`climate`, `fan` or `cover`. The card writes only to these two entities.
+`climate`, `fan`, `cover`, `valve`, `humidifier` or `water_heater`. The card writes only to these two entities.
 The `start` handle needs `min` and the `target` handle needs `max`. Without it the handle is turned off and the card
 shows a message; `show_handle: false` hides both.
 With `use_entity_range: true` at `start` or `target`, the range comes from the entity: `start` sets `min` and `target` sets
-`max`, and when the other of the two points is not used, both ends. A `min` or `max` set in the configuration is then not used.
-A fan and a cover have the range 0 to 100.
+`max`, and when the other of the two points is not an entity, both ends. At `current` it always sets both ends and has priority.
+A `min` or `max` set in the configuration is then not used. A fan, a cover and a valve have the range 0 to 100.
 With the keyboard, arrows move a handle by one step, Page Up and Page Down by a tenth of the range, and Home and End to its
 limits. The value is sent after the key is released.
 The two handles never cross: `start` stops at `target` and `target` stops at `start`. When the entities are set the other
@@ -70,7 +70,6 @@ Dragging either handle puts them back in order.
 | `min`, `start`, `current`, `target`, `max` | | Points |
 | `intervals` | | List of intervals |
 | `graph` | | [Progress graph](#progress-graph) settings |
-| `unit` | from the entities | Unit of the point values |
 | `step` | from the entity | Step of the handles. A fan always uses its own step |
 | `bar_height` | theme | Thickness in px: 2–8 thin slider, 20–80 wide slider |
 | `current_color` | Tile slider color | Filled part |
@@ -84,8 +83,8 @@ Dragging either handle puts them back in order.
 | `icon_color` | | Color of icons, used instead of the color by state. As in Home Assistant, it colors active entities only |
 | `state_color` | true | Color icons by entity state |
 | `theme` | | Theme for this card only |
-| `keep_height` | false | The card only grows, so neighbouring cards do not jump |
-| `min_height` | | Minimum card height in px |
+| `min_height` | | Minimum card height in px; keeps neighbouring cards from jumping |
+| `max_height` | | Maximum card height in px; labels are shortened or hidden to fit |
 | `height` | | Fixed card height in px; labels are shortened or hidden to fit |
 | `tap_action`, `hold_action`, `double_tap_action` | | Actions of the empty card area |
 
@@ -108,7 +107,7 @@ All entity options below, plus:
 | `line_color` | card `line_color` | Color of the leader line |
 | `block_font_size` | | Font size of the whole block |
 | `show_handle` | true | `start` (needs `min`) and `target` (needs `max`) only |
-| `use_entity_range` | false | `start` and `target` only: take `min` and `max` from the range of the entity |
+| `use_entity_range` | false | `start`, `target` and `current` only: take `min` and `max` from the range of the entity |
 | `current_limit` | `none` | `start` and `target` only: `min` or `max` keeps the handle on one side of the current value |
 
 ## Interval options
@@ -145,7 +144,6 @@ An entity is an entity ID, a [template](#templates), or an object.
 | `value` | Text or template shown instead of the entity value |
 | `attribute` | Show an attribute instead of the state |
 | `name` | Custom name |
-| `unit` | Custom unit |
 | `icon` | Custom icon, `false` hides it |
 | `show_icon`, `show_name`, `icon_color`, `state_color` | Override the card setting. `icon_color` has priority over `state_color` |
 | `font_size`, `font_weight`, `color` | Value style |
