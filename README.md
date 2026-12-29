@@ -4,10 +4,14 @@ A Home Assistant dashboard card: a slider with up to five points (**min, start, 
 and labelled intervals between any two of them. Start and target can be dragged. Each point and interval
 can show any number of entity values with their own actions.
 
+![Interval slider](docs/images/overview.png)
+
 Typical use: an EV charging session, but the card is not tied to any integration.
 
 The visual editor and the card messages are in **English** and **Czech**. The card follows the language set in
 Home Assistant and uses English for any other language.
+
+The editor hides options that have no effect with the other settings. Home Assistant older than 2026.8 shows them all.
 
 ## Installation
 
@@ -38,123 +42,16 @@ intervals:
       - sensor.ev_remaining_energy
 ```
 
-A full example is in [`example.yaml`](example.yaml).
+The visual editor offers all options. A full example is in [`example.yaml`](example.yaml).
 
-## Points
+## Documentation
 
-`min`, `start`, `current`, `target` and `max` accept a number, an entity ID, a [template](#templates), or an object.
-`min` and `max` are optional. When `min` is missing, the range begins at `start` (or 0 without a start).
-When `max` is missing, the range ends at `target` (or 100 without a target).
-
-`start` and `target` get a draggable handle when their entity is a `number`, `input_number`,
-`climate`, `fan` or `cover`. The card writes only to these two entities.
-The `start` handle needs `min` and the `target` handle needs `max`. Without it the handle is turned off and the card
-shows a message; `show_handle: false` hides both.
-The two handles never cross: `start` stops at `target` and `target` stops at `start`.
-
-## Card options
-
-| Option | Default | Description |
-|---|---|---|
-| `title` | | Card title |
-| `min`, `start`, `current`, `target`, `max` | | Points |
-| `intervals` | | List of intervals |
-| `unit` | from the entities | Unit of the point values |
-| `step` | from the entity | Step of the handles |
-| `bar_height` | theme | Thickness in px: 2–8 thin slider, 20–80 wide slider |
-| `current_color` | Tile slider color | Filled part |
-| `target_color` | `current_color` | Expected part and target handle |
-| `line_color` | `expected` | Leader lines |
-| `font_size` | | Default font size of all blocks |
-| `layer_gap` | 8 | Minimum gap between label layers in px |
-| `short_stems` | false | Outer stems end at the edge of their layer |
-| `show_icon` | true | Show icons |
-| `show_name` | false | Show entity names |
-| `state_color` | true | Color icons by entity state |
-| `theme` | | Theme for this card only |
-| `keep_height` | false | The card only grows, so neighbouring cards do not jump |
-| `min_height` | | Minimum card height in px |
-| `height` | | Fixed card height in px; labels are shortened or hidden to fit |
-| `tap_action`, `hold_action`, `double_tap_action` | | Actions of the empty card area |
-
-Colors are a Home Assistant color name, `#hex`, `rgb(...)`, `[r, g, b]`, or one of the slider colors
-`fulfilled`, `expected`, `out-of-range`.
-
-## Point options
-
-All entity options below, plus:
-
-| Option | Default | Description |
-|---|---|---|
-| `value` | | Number or template instead of an entity. With an entity, a template only changes the displayed text |
-| `label` | | Caption of the block |
-| `label_position` | `above` | `above` or `inline` |
-| `show_value` | true | Show the main value |
-| `entities` | | Additional values below the main one |
-| `position` | `auto` | `above`, `below` or `auto` |
-| `line_color` | card `line_color` | Color of the leader line |
-| `block_font_size` | | Font size of the whole block |
-| `show_handle` | true | `start` (needs `min`) and `target` (needs `max`) only |
-| `current_limit` | `none` | `start` and `target` only: `min` or `max` keeps the handle on one side of the current value |
-
-## Interval options
-
-| Option | Default | Description |
-|---|---|---|
-| `from`, `to` | | `min`, `start`, `current`, `target` or `max` |
-| `label` | | Caption |
-| `entities` | | Values shown for the interval |
-| `position` | `auto` | `above`, `below` or `auto` |
-| `line_color` | card `line_color` | Color of the interval line |
-| `block_font_size` | | Font size of the whole block |
-
-## Entity options
-
-An entity is an entity ID, a [template](#templates), or an object.
-
-| Option | Description |
-|---|---|
-| `entity` | Entity ID, optional with `value` |
-| `value` | Text or template shown instead of the entity value |
-| `attribute` | Show an attribute instead of the state |
-| `name` | Custom name |
-| `unit` | Custom unit |
-| `icon` | Custom icon, `false` hides it |
-| `show_icon`, `show_name`, `state_color` | Override the card setting |
-| `font_size`, `font_weight`, `color` | Value style |
-| `name_font_size`, `name_color` | Name style |
-| `tap_action`, `hold_action`, `double_tap_action` | Standard Home Assistant actions (tap defaults to more info) |
-
-## Templates
-
-Home Assistant templates work in these options, wherever they appear: `value`, `name`, `label`, `icon`, and all colors
-(`color`, `name_color`, `line_color`, `current_color`, `target_color`). In other options a template is not evaluated.
-
-```yaml
-start:
-  entity: input_number.ev_start_soc
-  entities:
-    - entity: sensor.ev_session_start      # keeps the icon and more info
-      value: "{{ as_timestamp(states('sensor.ev_session_start'), none) | timestamp_custom('%H:%M', true, '–') }}"
-current:
-  value: "{{ states('sensor.ev_energy') | float(0) / 60 * 100 }}"
-  color: "{{ 'red' if is_state('binary_sensor.ev_fault', 'on') else 'green' }}"
-```
-
-- A point without an entity takes its position from the template, which must return a number. It has no handle,
-  because a template cannot be written to.
-- A point with an entity keeps the position and the handle of the entity, and the template only changes the displayed
-  text. While the handle is being moved, the card shows the new value instead.
-- An empty `icon` result shows the default icon of the entity, `{{ false }}` hides the icon. An empty color result uses
-  the default color.
-- Home Assistant turns a result such as `0.80` into the number `0.8`. To keep the zeros, put the unit in the template:
-  `{{ '%.2f' | format(x) }} kWh`.
-- The variable `user` holds the name of the logged-in user.
-
-## Unknown options
-
-A key with a single-letter typo is corrected and reported on the card. Any other unknown key is kept
-in the configuration, ignored, and reported.
+- [Overview and the first card](docs/README.md)
+- [Points](docs/points.md), [intervals](docs/intervals.md), [entities and actions](docs/entities.md), [card options](docs/card.md)
+- [Progress graph](docs/graph.md) and [values from history](docs/history.md)
+- [Templates](docs/templates.md)
+- [Examples](docs/examples.md) and [troubleshooting](docs/troubleshooting.md)
+- [Development](docs/development.md)
 
 ## Changes
 

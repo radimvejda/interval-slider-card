@@ -1,0 +1,7 @@
+/**
+ * Interval slider (interval-slider-card): slider s body min / start / current / target / max
+ * a s popisky bodů a intervalů.
+ *
+ * Copyright (C) 2026 radimvejda
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */

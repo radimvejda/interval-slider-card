@@ -1,0 +1,150 @@
+/* Sestavená karta v prohlížeči s napodobeninou Home Assistantu (fake-ha.js). */
+import assert from 'node:assert/strict';
+import { after, afterEach, before, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const file = (path) => fileURLToPath(new URL(path, import.meta.url));
+
+const CHARGING = {
+  min: 0,
+  start: 'input_number.start',
+  current: 'sensor.level',
+  target: 'input_number.target',
+  max: 100,
+  intervals: [
+    { from: 'start', to: 'current', entities: ['sensor.energy'] },
+    { from: 'min', to: 'max', label: 'Full charge' },
+  ],
+};
+const GRAPH = { intensity: 'sensor.power', history_popup: true, history_intervals: true };
+
+let browser;
+let page;
+let errors;
+
+before(async () => {
+  const { BROWSER_PATH: executablePath } = process.env;
+  browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
+});
+after(() => browser?.close());
+
+beforeEach(async () => {
+  errors = [];
+  page = await browser.newPage({ reducedMotion: 'reduce' });
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setContent('<!doctype html><html lang="en"><body></body></html>');
+  await page.addScriptTag({ path: file('fake-ha.js') });
+  await page.addScriptTag({ path: file('../interval-slider-card.js'), type: 'module' });
+  await page.waitForFunction(() => customElements.get('interval-slider-card'));
+});
+afterEach(async () => {
+  await page.close();
+  assert.deepEqual(errors, []);
+});
+
+const show = (config, width) => page.evaluate(([c, w]) => window.showCard(c, w), [config, width]);
+/** Viditelné popisky: text a obdélník. */
+const labels = () =>
+  page.evaluate(() =>
+    [...window.root.querySelectorAll('.block')]
+      .filter((b) => b.offsetWidth && !b.closest('.past'))
+      .map((b) => {
+        const { left, right, top, bottom } = b.getBoundingClientRect();
+        return { text: b.innerText.replace(/\s+/g, ' ').trim(), left, right, top, bottom };
+      }),
+  );
+
+test('ukáže hodnoty bodů a intervalů', async () => {
+  await show(CHARGING);
+  const texts = (await labels()).map((b) => b.text);
+  for (const text of ['0 %', '20 %', '50 %', '80 %', '100 %', '20 kWh', 'Full charge']) {
+    assert.ok(texts.includes(text), `${text} chybí: ${texts}`);
+  }
+});
+
+test('popisky se nepřekrývají a zůstanou v kartě, ani když je úzká', async () => {
+  for (const width of [260, 360, 600]) {
+    await show({ ...CHARGING, graph: { ...GRAPH, overlap: 'none' } }, width);
+    const list = await labels();
+    assert.ok(list.length >= 4);
+    list.forEach((a, i) => {
+      assert.ok(a.left >= 0 && a.right <= width + 16, `${a.text} přesahuje kartu širokou ${width}`);
+      list.slice(i + 1).forEach((b) => {
+        const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        assert.ok(apart, `${a.text} a ${b.text} se překrývají při šířce ${width}`);
+      });
+    });
+  }
+});
+
+test('změna stavu se projeví', async () => {
+  await show(CHARGING);
+  await page.evaluate(async () => {
+    window.card.hass = window.makeHass({ 'sensor.level': 60 });
+    await window.settle();
+  });
+  assert.ok((await labels()).some((b) => b.text === '60 %'));
+});
+
+test('klávesa posune cíl a hodnota se odešle', async () => {
+  await show(CHARGING);
+  await page.locator('.thumb.target').press('ArrowRight');
+  await page.waitForFunction(() => window.calls.length);
+  const [[domain, service, data]] = await page.evaluate(() => window.calls);
+  assert.deepEqual([domain, service, data.value], ['input_number', 'set_value', 81]);
+});
+
+test('tažení posune start a zastaví se u cíle', async () => {
+  await show(CHARGING);
+  const box = await page.locator('.thumb.start').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(490, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(() => window.calls.length);
+  assert.equal((await page.evaluate(() => window.calls))[0][2].value, 80);
+});
+
+test('bez maxima je úchyt cíle vypnutý a karta to vysvětlí', async () => {
+  await show({ ...CHARGING, max: undefined });
+  assert.equal(await page.locator('.thumb.target').isVisible(), false);
+  assert.match(await page.locator('.alerts').innerText(), /Target handle is off/);
+});
+
+test('ukázání na graf zobrazí hodnoty z historie', async () => {
+  await show({ ...CHARGING, graph: GRAPH });
+  assert.equal(await page.locator('.past .when').isVisible(), false);
+  const hit = await page.evaluate(() => {
+    const [box] = [...window.root.querySelectorAll('.hit')]
+      .map((h) => h.getBoundingClientRect())
+      .filter((r) => r.width);
+    return { x: box.left + box.width * 0.5, y: box.top + box.height / 2 };
+  });
+  await page.mouse.move(hit.x, hit.y);
+  await page.locator('.past .when').waitFor();
+  await page.evaluate(() => window.settle());
+  const level = Number.parseInt(await page.locator('.past .block').first().innerText(), 10);
+  assert.ok(level > 20 && level < 50, `hodnota z historie: ${level}`);
+});
+
+test('editor uloží změnu a nezmění ostatní nastavení', async () => {
+  const saved = await page.evaluate(
+    async (config) => {
+      const editor = document.createElement('interval-slider-card-editor');
+      document.body.append(editor);
+      let result;
+      editor.addEventListener('config-changed', (e) => {
+        result = e.detail.config;
+      });
+      editor.setConfig(config);
+      editor.hass = window.makeHass();
+      const form = editor.querySelector('ha-form');
+      form.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { ...form.data, title: 'New' } } }));
+      return result;
+    },
+    { type: 'custom:interval-slider-card', ...CHARGING },
+  );
+  assert.equal(saved.title, 'New');
+  assert.equal(saved.intervals.length, 2);
+});
