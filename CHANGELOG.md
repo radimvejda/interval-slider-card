@@ -6,6 +6,24 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.11.0
+
+### Added
+
+- Values from history (`history_popup` in `graph`): pointing at the progress graph with the mouse, or tapping it, shows the
+  `current` label with all its entities as they were at that time, in the place of the bar. The bar, or the point of the
+  line, is highlighted, its time is shown on the slider and the rest of the card is dimmed. Dragging sideways on a touch
+  screen goes through the bars.
+- `history_intervals` in `graph` also shows the intervals that begin or end at `current`, including those that have a zero
+  width now but had some at that time.
+- Templates in these labels are calculated with the states, attributes and time of that moment. A template that cannot be
+  calculated this way shows `–`, as does an entity without history.
+
+### Changed
+
+- With `history_popup` on, a tap on the graph on a touch screen shows the values instead of running the `tap_action` of
+  the card. The other actions, and clicks with a mouse, work as before.
+
 ## 1.10.0
 
 ### Changed

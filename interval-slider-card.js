@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -84,6 +84,20 @@ state-badge.icon{line-height:16px;border-radius:50%;color:var(--state-icon-color
 /* střed textu (ne řádku) na jedné lince s ikonou, kde to prohlížeč umí */
 @supports (text-box:trim-both cap alphabetic){.name,.value{text-box:trim-both cap alphabetic}}
 .thumb:disabled{pointer-events:none;cursor:default}
+/* hodnoty z historie: leží nad kartou a jen se zobrazují, klepnutí patří popiskům a úchytům pod nimi */
+.hit{position:absolute;touch-action:pan-y pinch-zoom}
+.past{position:absolute;inset:0;z-index:3;display:none;pointer-events:none;--rsc-label-opacity:100%}
+.stage.history .past{display:block}
+.stage.history>:not(.past){opacity:.3}
+.stage.history .gone{opacity:0}
+.past line{stroke:color-mix(in srgb,var(--rsc-current) 55%,var(--ha-card-background,var(--card-background-color,#fff)))}
+.past .mark{fill:var(--rsc-graph-to);stroke:none}
+.past line.mark{stroke:var(--rsc-graph-to);stroke-width:2}
+.past circle.mark{stroke:var(--ha-card-background,var(--card-background-color,#fff));stroke-width:2}
+.when{position:absolute;transform:translate(-50%,-50%);padding:0 6px;border-radius:var(--ha-border-radius-pill,9999px);white-space:nowrap;
+  font-size:var(--ha-font-size-s,12px);line-height:1.5;background:var(--primary-text-color);color:var(--ha-card-background,var(--card-background-color,#fff))}
+ha-card.outgrown{overflow:visible;z-index:2}
+@media (prefers-reduced-motion:no-preference){.stage>*{transition:opacity .12s}}
 .alerts{display:flex;flex-direction:column;gap:4px}
 .alerts:not(:empty){margin-bottom:8px}
 .thumb{position:absolute;z-index:2;width:44px;margin-left:-22px;border:0;background:none;padding:0;cursor:ew-resize;
@@ -175,6 +189,7 @@ const STRINGS = {
       intensity: 'Intensity (bar height)', start_time: 'From', end_time: 'To', axis: 'Horizontal axis', time_range: 'Time range', width: 'Graph width', chart_type: 'Graph type', color_from: 'Color at the slider', color_to: 'Color at the top',
       transparency: 'Graph transparency', overlap: 'Labels over the graph', label_transparency: 'Label background transparency', max_height: 'Maximum height', max_layers: 'Maximum height in label layers',
       bar_gap: 'Gap between bars', hours_to_show: 'Count',
+      history_popup: 'Values from history', history_intervals: 'Intervals in history',
     },
     // popisky, které se v seznamech entit a intervalů liší od společných
     entry_labels: { font_size: 'Value font size', state_color: 'Color icon by state' },
@@ -207,6 +222,8 @@ const STRINGS = {
       max_height: 'Empty: uses the free space.',
       max_layers: 'The real height of this many label layers on the side of the graph. With both limits set, the lower one applies.',
       transparency: '0 %: fully visible.',
+      history_popup: 'Pointing at the graph or tapping it shows the current value and its entities as they were at that time.',
+      history_intervals: 'Also the intervals that begin or end at the current value.',
     },
   },
   cs: {
@@ -286,6 +303,7 @@ const STRINGS = {
       intensity: 'Intenzita (výška sloupce)', start_time: 'Od', end_time: 'Do', axis: 'Vodorovná osa', time_range: 'Časový rozsah', width: 'Šířka grafu', chart_type: 'Typ grafu', color_from: 'Barva u posuvníku', color_to: 'Barva na konci',
       transparency: 'Průhlednost grafu', overlap: 'Popisky přes graf', label_transparency: 'Průhlednost pozadí popisků', max_height: 'Maximální výška', max_layers: 'Maximální výška ve vrstvách popisků',
       bar_gap: 'Mezera mezi sloupci', hours_to_show: 'Počet',
+      history_popup: 'Hodnoty z historie', history_intervals: 'Intervaly v historii',
     },
     entry_labels: { font_size: 'Velikost písma hodnoty', state_color: 'Barva ikony podle stavu' },
     interval_labels: { from: 'Od', to: 'Do', entities: 'Entity' },
@@ -317,6 +335,8 @@ const STRINGS = {
       max_height: 'Prázdné: využije volné místo.',
       max_layers: 'Skutečná výška tolika vrstev popisků na straně grafu. Při vyplnění obou omezení platí to nižší.',
       transparency: '0 %: plně viditelný.',
+      history_popup: 'Po najetí nebo klepnutí do grafu se ukáže aktuální hodnota a její entity tak, jak byly v tu chvíli.',
+      history_intervals: 'I intervaly, které u aktuální hodnoty začínají nebo končí.',
     },
   },
 };
@@ -328,6 +348,7 @@ const describe = (t, findings) => findings.map(({ where, text, args }) => `${whe
 
 const cssSize = (v) => (isNum(v) ? `${v}px` : v);
 const pickPos = (v, d) => (['above', 'below', 'auto'].includes(v) ? v : d);
+const SVG = 'http://www.w3.org/2000/svg';
 const el = (tag, cls, parent) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -365,7 +386,7 @@ const POINT_KEYS = [...ENTRY_KEYS, 'label', 'label_position', 'show_value', 'sho
 const INTERVAL_KEYS = ['from', 'to', 'label', 'line_color', 'block_font_size', 'position', 'layer', 'entities'];
 const GRAPH_KEYS = ['intensity', 'chart_type', 'axis', 'time_range', 'hours_to_show', 'start_time', 'end_time', 'width',
   'color_from', 'color_to', 'transparency', 'overlap', 'label_transparency',
-  'max_height', 'max_layers', 'bar_gap'];
+  'max_height', 'max_layers', 'bar_gap', 'history_popup', 'history_intervals'];
 const CARD_KEYS = ['title', ...KEYS, 'intervals', 'graph', 'step', 'bar_height', 'current_color', 'target_color', 'line_color',
   'font_size', 'layer_gap', 'short_stems', 'icon_color', 'state_color', 'show_icon', 'show_name', 'theme',
   'height', 'min_height', 'max_height', ...ACTIONS];
@@ -564,6 +585,7 @@ const color = (value) => {
 const GRAPH_DEFAULTS = {
   chart_type: 'bar', color_from: 'card-background', color_to: 'fulfilled', transparency: 0, overlap: 'tips', label_transparency: 50,
   bar_gap: 2, hours_to_show: 24, axis: 'time', time_range: 'session', width: 'position',
+  history_popup: false, history_intervals: false,
 };
 const GRAPH = {
   BAR: 6, // šířka sloupce
@@ -606,22 +628,23 @@ const graphSegments = (current, intensity, now) => {
       if (value > 0) pos += value * dt;
       else neg -= value * dt;
     }
-    return { t, from: v, to: steps[i + 1]?.v ?? v, pos: time ? pos / time : 0, neg: time ? neg / time : 0 };
+    return { t, end, from: v, to: steps[i + 1]?.v ?? v, pos: time ? pos / time : 0, neg: time ? neg / time : 0 };
   });
 };
 
-/** Výšky sloupců jako podíl z nejvyššího, obě strany ve stejném měřítku; null = není co kreslit. */
+/** Výšky sloupců jako podíl z nejvyššího (max), obě strany ve stejném měřítku; null = není co kreslit. */
 const scaleColumns = (cols, l, r) => {
   const top = { above: Math.max(0, ...cols.map((c) => c.above)), below: Math.max(0, ...cols.map((c) => c.below)) };
   const max = Math.max(top.above, top.below);
   if (!max) return null;
   cols.forEach((c) => { c.above /= max; c.below /= max; });
-  return { cols, l, r, above: top.above / max, below: top.below / max };
+  return { cols, l, r, above: top.above / max, below: top.below / max, max };
 };
 
 /**
  * Sloupce podle hodnoty slideru, mezi startem a aktuální hodnotou, rozměry v pixelech od startu. Průběh začíná v čase
- * since; když není známý, tak když byla hodnota naposledy na startu (nebo za ním). Když některým místem prošla víckrát, sloupec je průměr všech průchodů.
+ * since; když není známý, tak když byla hodnota naposledy na startu (nebo za ním). Když některým místem prošla víckrát, sloupec je průměr všech průchodů
+ * a jeho čas (from až to) je z toho posledního.
  */
 const valueColumns = (segments, start, current, since, { X, pitch, gap }) => {
   const [xs, xc] = [X(start), X(current)];
@@ -640,18 +663,27 @@ const valueColumns = (segments, start, current, since, { X, pitch, gap }) => {
     const [a, b] = [at(seg.from), at(seg.to)].sort((x, y) => x - y);
     for (let k = Math.max(0, Math.floor(a / pitch)); k < count && k * pitch < b; k++) {
       const part = Math.min(b, (k + 1) * pitch) - Math.max(a, k * pitch);
-      if (part > 0) add(sums[k], seg, part);
+      if (part <= 0) continue;
+      add(sums[k], seg, part);
+      // během úseku se hodnota posouvá rovnoměrně
+      const times = [Math.max(a, k * pitch), Math.min(b, (k + 1) * pitch)]
+        .map((x) => seg.t + ((seg.end - seg.t) * Math.abs(x - at(seg.from))) / (b - a)).sort((x, y) => x - y);
+      if (!(times[0] - sums[k].to < 1)) sums[k].from = times[0];
+      sums[k].to = times[1];
     }
   });
   // hodnota se od poslední změny nepohnula: ukáže se, jen když sloupec ještě nic nemá
   const last = segments[segments.length - 1];
   const tail = last && sums[clamp(Math.floor(at(last.from) / pitch), 0, count - 1)];
-  if (tail && !tail.posW && !tail.negW) add(tail, last, 1);
+  if (tail && !tail.posW && !tail.negW) {
+    add(tail, last, 1);
+    Object.assign(tail, { from: last.t, to: last.end });
+  }
 
   const dir = Math.sign(xc - xs);
   const cols = sums.map((s, k) => {
     const ends = [xs + dir * k * pitch, xs + dir * Math.min(len, (k + 1) * pitch - gap)];
-    return { l: Math.min(...ends), r: Math.max(...ends), above: s.posW ? s.pos / s.posW : 0, below: s.negW ? s.neg / s.negW : 0 };
+    return { l: Math.min(...ends), r: Math.max(...ends), above: s.posW ? s.pos / s.posW : 0, below: s.negW ? s.neg / s.negW : 0, from: s.from, to: s.to };
   });
   if (dir < 0) cols.reverse();
   return scaleColumns(cols, Math.min(xs, xc), Math.max(xs, xc));
@@ -680,6 +712,7 @@ const timeColumns = (intensity, { from, until, anchor, x, scale, pitch, gap }) =
   const at = (k) => x + (anchor + (first + k) * width - from) * scale;
   const cols = sums.map((s, k) => ({
     l: Math.max(x, at(k)), r: Math.min(right, at(k + 1) - gap), above: s.time ? s.pos / s.time : 0, below: s.time ? s.neg / s.time : 0,
+    from: Math.max(from, anchor + (first + k) * width), to: Math.min(until, anchor + (first + k + 1) * width),
   })).filter((c) => c.r - c.l >= 1);
   return scaleColumns(cols, x, right);
 };
@@ -723,6 +756,89 @@ const toTime = (raw, { unit, changed, dir, near }) => {
   const parsed = Date.parse(raw) / 1000;
   return Number.isNaN(parsed) ? null : parsed;
 };
+
+/* ---------- hodnoty z historie: co platilo v čase sloupce ---------- */
+/** Poslední záznam historie do času t; undefined = historie tak daleko nesahá. */
+const recordAt = (list, t) => {
+  let [a, b] = [0, list.length];
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if (list[m].t <= t) a = m + 1;
+    else b = m;
+  }
+  return list[a - 1];
+};
+
+/** Rozdělí argumenty volání od závorky na pozici open; null = závorka není uzavřená. */
+const callArgs = (code, open) => {
+  const args = [''];
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    const ch = code[i];
+    if (')]}'.includes(ch) && !--depth) return { args: args.map((a) => a.trim()).filter(Boolean), end: i + 1 };
+    if (depth === 1 && ch === ',') args.push('');
+    else if (depth) args[args.length - 1] += ch;
+    if ('([{'.includes(ch)) depth++;
+  }
+  return null;
+};
+// místo stavů, atributů a času z HA hodnoty z proměnné past; co v ní chybí, čte šablona z HA a výsledek se pak zahodí
+const PAST_STATE = (id, use = (x) => x, live = `states(${id})`) => `(${use(`past.states[${id}]`)} if ${id} in past.states else ${live})`;
+const PAST_ATTRIBUTE = (id, name, use, live) => `(${use(`past.attributes[${id}][${name}]`)} if ${id} in past.attributes and ${name} in past.attributes[${id}] else ${live})`;
+const PAST_CALLS = {
+  now: () => '(past.now | as_datetime | as_local)',
+  utcnow: () => '(past.now | as_datetime)',
+  states: (id) => PAST_STATE(id),
+  has_value: (id) => PAST_STATE(id, (x) => `(${x} not in ['unknown', 'unavailable'])`, `has_value(${id})`),
+  is_state: (id, value) => PAST_STATE(id, (x) => `(${x} in ([${value}] if (${value}) is string else (${value})))`, `is_state(${id}, ${value})`),
+  state_attr: (id, name) => PAST_ATTRIBUTE(id, name, (x) => x, `state_attr(${id}, ${name})`),
+  is_state_attr: (id, name, value) => PAST_ATTRIBUTE(id, name, (x) => `(${x} == (${value}))`, `is_state_attr(${id}, ${name}, ${value})`),
+};
+const pastCode = (code) => {
+  const call = /\b(now|utcnow|states|has_value|is_state|state_attr|is_state_attr)\s*\(/g;
+  let out = '';
+  let done = 0;
+  for (let m = call.exec(code); m; m = call.exec(code)) {
+    const make = PAST_CALLS[m[1]];
+    const found = callArgs(code, call.lastIndex - 1);
+    // metoda, filtr a test (is is_state) mají jiné argumenty, volání s dalšími argumenty (zaokrouhlení, jednotka) neumí nahradit
+    if (!found || found.args.length !== make.length || /(\.|\||\bis|\bis\s+not)\s*$/.test(code.slice(0, m.index))) continue;
+    out += code.slice(done, m.index) + make(...found.args.map(pastCode));
+    done = found.end;
+    call.lastIndex = done;
+  }
+  return out + code.slice(done);
+};
+/** Šablona přepsaná tak, aby počítala s hodnotami z proměnné past ({ now, states, attributes }). */
+const pastTemplate = (template) => template.split(/({{[^]*?}}|{%[^]*?%}|{#[^]*?#})/).map((part) => {
+  if (!/^{[{%]/.test(part)) return part;
+  const texts = [];
+  const keep = (text) => `\u0001${texts.push(text) - 1}\u0002`;
+  const code = part.replace(/'(?:\\[^]|[^'\\])*'|"(?:\\[^]|[^"\\])*"/g, keep)
+    .replace(/\bstates\.(\w+)\.(\w+)\.state\b(?!\s*\()/g, (_, domain, name) => `states(${keep(`'${domain}.${name}'`)})`)
+    .replace(/\bstates\.(\w+)\.(\w+)\.attributes\.(\w+)/g, (_, domain, name, key) => `state_attr(${keep(`'${domain}.${name}'`)}, ${keep(`'${key}'`)})`);
+  return pastCode(code).replace(/\u0001(\d+)\u0002/g, (_, i) => texts[i]);
+}).join('');
+
+/** Rozmístí popisky jedné vrstvy vedle sebe co nejblíž jejich středům; když se nevejdou, zkrátí je. */
+const lineUp = (blocks, l, r) => {
+  const gap = 8;
+  const list = [...blocks].sort((a, b) => a.mid - b.mid);
+  const room = r - l - gap * (list.length - 1);
+  const sum = list.reduce((n, b) => n + b.w, 0);
+  if (sum > room) list.forEach((b) => { b.w = Math.floor((b.w * room) / sum); });
+  let edge = l;
+  list.forEach((b) => {
+    b.left = Math.max(edge, b.mid - b.w / 2);
+    edge = b.left + b.w + gap;
+  });
+  edge = r;
+  list.reverse().forEach((b) => {
+    b.left = Math.min(b.left, edge - b.w);
+    edge = b.left - gap;
+  });
+};
+const overlaps = (a, b) => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
 
 /* ---------- rozložení popisků: čistá geometrie bez DOM, aby šlo zkoušet víc variant ---------- */
 const GAP = 16; // mezera mezi sliderem a prvním patrem
@@ -1452,7 +1568,7 @@ class IntervalSliderCard extends HTMLElement {
         this._queueUpdate();
       };
       const sub = this._hass.connection.subscribeMessage((msg) => {
-        if (!('error' in msg)) set({ value: msg.result });
+        if (!('error' in msg)) set({ value: msg.result, entities: msg.listeners?.entities });
         else if (msg.level === 'ERROR') set({ error: msg.error });
       }, { type: 'render_template', template, variables: { user: this._hass.user?.name }, strict: true, report_errors: true });
       sub.catch((e) => set({ error: e.message }));
@@ -1512,37 +1628,41 @@ class IntervalSliderCard extends HTMLElement {
     this._historyOff?.();
     this._historyOff = null;
     this._history = null;
+    this._dropPast();
     if (!key) return;
-    const attributes = sources.some((s) => s.attribute);
-    let active = true;
     const history = { lists: sources.map(() => []) };
     const done = () => {
       this._history = history;
       this._queueUpdate();
     };
-    const sub = this._hass.connection.subscribeMessage(({ states }) => {
-      if (!active) return;
-      history.lists = sources.map(({ entity, attribute }, i) => mergeHistory(history.lists[i],
-        (states[entity] || []).map((e) => {
-          const raw = attribute ? e.a?.[attribute] : e.s;
-          return { t: e.lu, v: isNum(raw) ? Number(raw) : null };
-        }), since()));
+    this._historyOff = this._streamHistory(sources.map((s) => s.entity), sources.some((s) => s.attribute), since, (records) => {
+      history.lists = sources.map(({ entity, attribute }, i) => mergeHistory(history.lists[i], records(entity).map((e) => {
+        const raw = attribute ? e.a?.[attribute] : e.s;
+        return { ...e, v: isNum(raw) ? Number(raw) : null };
+      }), since()));
       done();
+    }, (e) => {
+      history.error = e.message;
+      done();
+    });
+  }
+
+  /** Odebírá historii entit od času since(); add dostane funkci, která vrátí nové záznamy entity. Vrátí odhlášení. */
+  _streamHistory(ids, attributes, since, add, fail) {
+    let active = true;
+    const sub = this._hass.connection.subscribeMessage(({ states }) => {
+      if (active) add((id) => (states[id] || []).map(({ lu: t, s, a }) => ({ t, s, a })));
     }, {
       type: 'history/stream',
-      entity_ids: [...new Set(sources.map((s) => s.entity))],
+      entity_ids: [...new Set(ids)],
       // po obnovení spojení se zpráva posílá znovu, okno historie se přitom má počítat od té chvíle
       get start_time() { return new Date(since() * 1000).toISOString(); },
       minimal_response: !attributes,
       no_attributes: !attributes,
       significant_changes_only: !attributes,
     });
-    sub.catch((e) => {
-      if (!active) return;
-      history.error = e.message;
-      done();
-    });
-    this._historyOff = () => {
+    sub.catch((e) => { if (active) fail(e); });
+    return () => {
       active = false;
       sub.then((unsubscribe) => unsubscribe()).catch(() => { /* odběr nevznikl nebo je spojení zavřené */ });
     };
@@ -1640,6 +1760,7 @@ class IntervalSliderCard extends HTMLElement {
     cancelAnimationFrame(this._queued);
     this._queued = null;
     this._ro?.disconnect();
+    this._hidePast();
     Object.values(this._timers || {}).forEach(clearTimeout);
     this._pending = { start: null, target: null };
   }
@@ -1657,6 +1778,8 @@ class IntervalSliderCard extends HTMLElement {
   }
 
   _build() {
+    this._hidePast();
+    this._dropPast();
     const c = this._config;
     const root = this.shadowRoot || this.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>${STYLES}</style>`;
@@ -1692,7 +1815,12 @@ class IntervalSliderCard extends HTMLElement {
     this._fitLevel = 0;
     // akce karty platí mimo popisky, upozornění a posuvník, kterým jde hýbat
     const cardActions = ACTIONS.some((a) => hasAction(c[a]));
-    if (cardActions) this._bindActions(card, c);
+    // klepnutí prstem do grafu ukáže hodnoty z historie místo akce karty a klepnutí mimo ně je jen skryje
+    if (cardActions) this._bindActions(card, c, (action) => action === 'tap' && this._graphTap);
+    card.addEventListener('pointerdown', (e) => {
+      this._graphTap = e.pointerType === 'touch' && !!this._past && this._pastX !== null && !e.target.closest('button,.bar');
+    }, true);
+    card.addEventListener('keydown', () => { this._graphTap = false; }, true);
     const shield = (node, active = () => true) => {
       if (cardActions) ['touchstart', 'touchend', 'touchcancel', 'mousedown', 'click', 'keydown'].forEach((n) => node.addEventListener(n, (e) => { if (active()) e.stopPropagation(); }));
       return node;
@@ -1703,13 +1831,14 @@ class IntervalSliderCard extends HTMLElement {
     this._stage = el('div', `stage ${thin ? 'thin' : 'wide'}`, content);
     this._width = 0;
     // odspodu: plochy grafu, obrysy čar, spojnice grafu, čáry popisků; popisky a úchyty jsou nad tím vším
-    const NS = 'http://www.w3.org/2000/svg';
-    const svg = this._stage.appendChild(document.createElementNS(NS, 'svg'));
+    const svg = this._stage.appendChild(document.createElementNS(SVG, 'svg'));
     [this._fills, this._halo, this._curves, this._lines] = ['fills', 'halo', 'curves', 'lines'].map((cls) => {
-      const g = svg.appendChild(document.createElementNS(NS, 'g'));
+      const g = svg.appendChild(document.createElementNS(SVG, 'g'));
       g.setAttribute('class', cls);
       return g;
     });
+    const past = !!c.graph.intensity && flag(c.graph.history_popup, undefined, false);
+    this._hits = past ? { above: el('div', 'hit', this._stage), below: el('div', 'hit', this._stage) } : {};
     this._bar = shield(el('div', 'bar', this._stage), () => this._movable().length > 0);
     this._bar.addEventListener('click', (e) => this._tapBar(e));
     const track = el('div', 'track', this._bar);
@@ -1729,8 +1858,8 @@ class IntervalSliderCard extends HTMLElement {
     Object.values(this._src).forEach((s) => s?.entity && ids.add(s.entity));
     ['intensity', 'start_time', 'end_time'].forEach((key) => c.graph[key] && ids.add(c.graph[key]));
 
-    const block = (caption, values, fontSize) => {
-      const node = shield(el('div', 'block', this._stage));
+    const block = (caption, values, fontSize, parent = this._stage) => {
+      const node = shield(el('div', 'block', parent));
       if (fontSize) node.style.fontSize = cssSize(fontSize);
       const captionNode = caption && el('div', 'caption', node);
       const rows = values.map((cfg) => {
@@ -1761,13 +1890,13 @@ class IntervalSliderCard extends HTMLElement {
         const value = el('span', 'value', row);
         if (cfg.font_size) value.style.fontSize = size(cfg.font_size);
         if (cfg.font_weight) value.style.fontWeight = cfg.font_weight;
-        if (clickable) this._bindActions(row, actions);
+        if (clickable && parent === this._stage) this._bindActions(row, actions);
         return { cfg, value, icon, iconColor, byState, name };
       });
       return { node, rows, caption, captionNode };
     };
 
-    this._points = KEYS.filter((k) => this._src[k]).map((key) => {
+    const pointBlock = (key, parent) => {
       const {
         entities = [], label, label_position: labelAt, show_value: showValue, position, line_color: lc,
         block_font_size: bfs, show_handle: _sh, use_entity_range: _er, current_limit: _cl, ...primary
@@ -1775,12 +1904,17 @@ class IntervalSliderCard extends HTMLElement {
       const main = flag(showValue, undefined, true);
       const inline = main && labelAt === 'inline' && label;
       const rows = [...(main ? [{ ...primary, primary: key, ...(inline && { name: label }) }] : []), ...entities];
-      return { key, kind: 'point', lineColor: lc, pos: pickPos(position, 'auto'), def: 'below', show: rows.length > 0, ...block(inline ? '' : label, rows, bfs) };
-    });
-    this._intervals = (c.intervals || []).filter((i) => i.from && i.to).map((i) => ({
+      return { key, kind: 'point', lineColor: lc, pos: pickPos(position, 'auto'), def: 'below', show: rows.length > 0, ...block(inline ? '' : label, rows, bfs, parent) };
+    };
+    const spanBlock = (i, parent) => ({
       from: i.from, to: i.to, kind: 'span', lineColor: i.line_color, pos: pickPos(i.position, 'auto'), def: 'above', layer: layerOf(i.layer),
-      ...block(i.label, i.entities, i.block_font_size),
-    }));
+      ...block(i.label, i.entities, i.block_font_size, parent),
+    });
+    this._points = KEYS.filter((k) => this._src[k]).map((key) => pointBlock(key));
+    const spans = (c.intervals || []).filter((i) => i.from && i.to);
+    this._intervals = spans.map((i) => spanBlock(i));
+    this._past = null;
+    if (past) this._buildPast(spans, pointBlock, spanBlock);
     this._ids = [...ids];
     if (this.isConnected) this.connectedCallback();
   }
@@ -1804,7 +1938,7 @@ class IntervalSliderCard extends HTMLElement {
       // bez grafu zůstává pozadí popisků plné
       '--rsc-label-opacity': `${c.graph.intensity ? 100 - percent(c.graph.label_transparency, GRAPH_DEFAULTS.label_transparency) : 100}%`,
     }).forEach(([k, v]) => this._card.style.setProperty(k, v));
-    for (const b of [...this._points, ...this._intervals]) {
+    for (const b of [...this._points, ...this._intervals, ...(this._past?.blocks || [])]) {
       b.line = color(this._val(b.lineColor));
       if (b.captionNode) {
         b.captionNode.textContent = asText(this._val(b.caption));
@@ -1954,13 +2088,13 @@ class IntervalSliderCard extends HTMLElement {
     return this._hass.formatEntityState?.(st) ?? `${st.state} ${st.attributes.unit_of_measurement || ''}`;
   }
 
-  /** Změří blok popisku (text, ikony, šířku a výšku). */
-  _measure(b) {
+  /** Změří blok popisku (text, ikony, šířku a výšku); text a stav entity mohou být i z historie. */
+  _measure(b, format = (cfg) => this._format(cfg), stateOf = (id) => this._hass.states[id]) {
     b.node.style.display = '';
     b.node.style.maxWidth = '';
     b.maxW = 0;
     b.rows.forEach((r) => {
-      r.value.textContent = this._format(r.cfg);
+      r.value.textContent = format(r.cfg);
       if (r.name) {
         const text = asText(this._val(r.cfg.name)
           ?? this._hass.states[r.cfg.entity]?.attributes.friendly_name);
@@ -1969,7 +2103,7 @@ class IntervalSliderCard extends HTMLElement {
       }
       if (r.icon && r.cfg.entity) {
         r.icon.hass = this._hass;
-        r.icon.stateObj = this._hass.states[r.cfg.entity];
+        r.icon.stateObj = stateOf(r.cfg.entity);
       }
     });
     b.w = b.node.offsetWidth;
@@ -2138,6 +2272,10 @@ class IntervalSliderCard extends HTMLElement {
       this._drawLabels(result.ctx, result.plan);
       this._drawBar(result.ctx, result.plan);
       this._applyHeight();
+      if (!this._past) return;
+      this._drawn = { graph, size, ...result };
+      this._placeHits();
+      if (this._pastX !== null) this._showPast(this._drag ? null : this._pastX, true);
     };
     // úplné hledání zkouší postupně výšky grafu, stupně zkrácení a strany popisků; při posouvání úchytu proto platí poslední
     // výsledek, dokud se popisky vejdou a žádný další se nezkrátí ani neskryje
@@ -2204,12 +2342,15 @@ class IntervalSliderCard extends HTMLElement {
     this._stage.style.minHeight = !height && Number(min) ? `${Math.max(0, Number(min) - this._chrome())}px` : '';
   }
 
-  _line(x1, y1, x2, y2, stroke) {
-    const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  /** Čára popisku b i s obrysem. */
+  _line(x1, y1, x2, y2, b) {
+    const l = document.createElementNS(SVG, 'line');
     Object.entries({ x1, y1, x2, y2 }).forEach(([k, n]) => l.setAttribute(k, Math.round(n) + 0.5));
-    this._halo.appendChild(l.cloneNode());
-    if (stroke) l.style.stroke = stroke;
+    const halo = this._halo.appendChild(l.cloneNode());
+    if (b.line) l.style.stroke = b.line;
     this._lines.appendChild(l);
+    halo.owner = b;
+    l.owner = b;
   }
 
   /** Graf průběhu: kladné hodnoty nad sliderem, záporné pod ním, každá strana má vlastní nulu u hrany slideru. */
@@ -2255,6 +2396,13 @@ class IntervalSliderCard extends HTMLElement {
     this._halo.innerHTML = this._curves.innerHTML.replaceAll(' class="curve"', '');
   }
 
+  /** Rozměry řádků bloku. */
+  _readRows(b) {
+    b.inner = b.node.clientWidth;
+    b.lines = [...b.node.children].filter((node) => node.offsetWidth)
+      .map((node) => ({ node, w: node.offsetWidth, h: node.offsetHeight, y: node.offsetTop }));
+  }
+
   /** Každý řádek bloku zvlášť vystředí nad kotvou (svislice bodu, střed intervalu), jak to blok dovolí; vrátí polohu řádků. */
   _centerRows(b, left, top) {
     const dx = b.mid - (left + b.w / 2);
@@ -2275,11 +2423,7 @@ class IntervalSliderCard extends HTMLElement {
     // rozměry řádků se čtou najednou, až mají všechny bloky svou šířku
     const blocks = [plan.above, plan.below].flatMap(({ lanes }) => lanes.flat());
     blocks.forEach((b) => { b.node.style.maxWidth = b.maxW ? `${b.maxW}px` : ''; });
-    blocks.forEach((b) => {
-      b.inner = b.node.clientWidth;
-      b.lines = [...b.node.children].filter((node) => node.offsetWidth)
-        .map((node) => ({ node, w: node.offsetWidth, h: node.offsetHeight, y: node.offsetTop }));
-    });
+    blocks.forEach((b) => this._readRows(b));
     for (const [name, { lanes, dims, offset, stemEnd }] of [['above', plan.above], ['below', plan.below]]) {
       const dir = name === 'above' ? -1 : 1;
       const toBar = -dir;
@@ -2291,7 +2435,7 @@ class IntervalSliderCard extends HTMLElement {
         const { N, H } = dims[n];
         const yl = edge + dir * N; // hladina vodorovných čar patra
         // svislice od y k posuvníku; za popisky bližších vrstev se přeruší, u první cizí vodorovné čáry končí
-        const stem = (x, y, stroke) => {
+        const stem = (x, y, b) => {
           const pos = (at) => toBar * at; // roste směrem k posuvníku
           const hit = placed.filter((o) => o.l - 1 <= x && x <= o.r + 1);
           const end = Math.min(pos(near(x, y)), ...hit.filter((o) => o.line).map((o) => pos(o.top) - 3));
@@ -2300,13 +2444,16 @@ class IntervalSliderCard extends HTMLElement {
             .map((o) => [pos(o.top), pos(o.bot)].sort((a, c) => a - c)).sort((a, c) => a[0] - c[0]);
           for (const [a, c] of [...stops, [Infinity, Infinity]]) {
             const to = Math.min(end, a - 3);
-            if (to - from > 3) this._line(x, toBar * from, x, toBar * to, stroke);
+            if (to - from > 3) this._line(x, toBar * from, x, toBar * to, b);
             from = Math.max(from, c + 3);
           }
         };
         const rects = [];
         for (const b of lane) {
+          // místo ve vrstvě, které převezme popisek s hodnotami z historie; near = kam vedou jeho svislice
+          b.at = { lane, dir, yl, near: ctx.short && n && b.kind === 'span' ? edge : zero + dir * STEM };
           const put = (left, yc) => {
+            b.at.top = yc - b.h / 2;
             b.node.style.left = `${left}px`;
             b.node.style.top = `${yc - b.h / 2}px`;
             rects.push(...this._centerRows(b, left, yc - b.h / 2));
@@ -2317,7 +2464,7 @@ class IntervalSliderCard extends HTMLElement {
             put(b.c - b.w / 2, yc);
             const from = yc - dir * (b.h / 2 + 2);
             const to = near(b.mid, from);
-            if (dir * (from - to) > 0) this._line(b.mid, to, b.mid, from, b.line);
+            if (dir * (from - to) > 0) this._line(b.mid, to, b.mid, from, b);
             continue;
           }
           // za popisky bodů ve stejné vrstvě se čáry nekreslí
@@ -2326,17 +2473,17 @@ class IntervalSliderCard extends HTMLElement {
             let x = from;
             for (const p of [...behind].sort((o, q) => o.l - q.l)) {
               if (p.r <= x || p.l >= to) continue;
-              if (p.l > x) this._line(x, yl, p.l, yl, b.line);
+              if (p.l > x) this._line(x, yl, p.l, yl, b);
               x = p.r;
             }
-            if (x < to) this._line(x, yl, to, yl, b.line);
+            if (x < to) this._line(x, yl, to, yl, b);
           };
           // krátké svislice končí ve vnější vrstvě u hrany svého patra, jinak vedou až k posuvníku
           for (const x of [b.x1, b.x2]) {
             const over = behind.find((p) => p.l < x && x < p.r);
             const from = over ? edge + dir * (over.up - over.h / 2 - 2) : yl;
-            if (!ctx.short || n === 0) stem(x, from, b.line);
-            else if (toBar * (edge - from) > 0) this._line(x, from, x, edge, b.line);
+            if (!ctx.short || n === 0) stem(x, from, b);
+            else if (toBar * (edge - from) > 0) this._line(x, from, x, edge, b);
           }
           const left = b.c - b.w / 2;
           if (b.mode === 'a') {
@@ -2355,6 +2502,369 @@ class IntervalSliderCard extends HTMLElement {
         edge += dir * (H + ctx.LG);
       });
     }
+  }
+
+  /** Popisky pro hodnoty z historie: aktuální bod a podle nastavení intervaly, které u něj začínají nebo končí. */
+  _buildPast(spans, pointBlock, spanBlock) {
+    const box = el('div', 'past', this._stage);
+    box.inert = true;
+    const svg = box.appendChild(document.createElementNS(SVG, 'svg'));
+    const when = el('div', 'when', box);
+    const live = this._points.find((p) => p.key === 'current');
+    const blocks = live?.show ? [{ ...pointBlock('current', box), live }] : [];
+    if (flag(this._config.graph.history_intervals, undefined, false)) {
+      spans.forEach((i, n) => {
+        if ((i.from === 'current') !== (i.to === 'current')) blocks.push({ ...spanBlock(i, box), live: this._intervals[n] });
+      });
+    }
+    this._past = { box, svg, when, blocks };
+    this._pastX = null;
+
+    // myš ukazuje hodnoty hned, prst až po klepnutí nebo tažení do strany, aby se dala posouvat stránka
+    let touch = null;
+    this._stage.addEventListener('pointerdown', (e) => {
+      touch = null;
+      if (e.pointerType !== 'touch') return;
+      const x = e.target.closest('button') ? null : this._graphX(e);
+      if (x === null) return this._hidePast();
+      touch = { id: e.pointerId, x: e.clientX, since: e.timeStamp };
+      this._graphTap = true;
+    });
+    this._stage.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch') return this._showPast(this._drag ? null : this._graphX(e));
+      if (touch?.id !== e.pointerId || (!touch.moved && Math.abs(e.clientX - touch.x) < 10)) return;
+      touch.moved = true;
+      this._showPast(this._stageX(e));
+    });
+    this._stage.addEventListener('pointerup', (e) => {
+      if (touch?.id !== e.pointerId) return;
+      const held = e.timeStamp - touch.since >= 500 && hasAction(this._config.hold_action);
+      if (!touch.moved && !held) this._showPast(this._stageX(e));
+      touch = null;
+    });
+    this._stage.addEventListener('pointercancel', () => { touch = null; });
+    // prohlížeč klepnutí poblíž ovládacího prvku připíše jemu, klepnutí do grafu ale nesmí posunout úchyt ani spustit akci popisku
+    this._stage.addEventListener('click', (e) => { if (this._graphTap) e.stopPropagation(); }, true);
+    this._stage.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this._hidePast(); });
+  }
+
+  /** Vodorovná poloha ukazatele v kartě; karta může být zmenšená transformací (dialog, editor). */
+  _stageX(e) {
+    const rect = this._stage.getBoundingClientRect();
+    return (e.clientX - rect.left) / (rect.width / this._stage.clientWidth || 1);
+  }
+
+  /** Totéž, ale null mimo graf. */
+  _graphX(e) {
+    const inside = Object.values(this._hits).some((hit) => {
+      const r = hit.getBoundingClientRect();
+      return r.width && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    });
+    return inside ? this._stageX(e) : null;
+  }
+
+  /** Plochy, ve kterých graf reaguje na ukazatel. */
+  _placeHits() {
+    const { graph, size, plan, ctx } = this._drawn;
+    Object.entries(this._hits).forEach(([side, hit]) => {
+      const height = graph?.[side] ? GRAPH.ZERO + graph[side] * size : 0;
+      Object.assign(hit.style, {
+        display: height ? '' : 'none', left: `${graph?.l}px`, width: `${graph?.r - graph?.l}px`, height: `${height}px`,
+        top: `${side === 'above' ? plan.above.extent - height : plan.above.extent + ctx.barBox}px`,
+      });
+    });
+  }
+
+  _hidePast() {
+    if (!this._past || this._pastX === null) return;
+    this._pastX = null;
+    this._past.col = null;
+    clearTimeout(this._past.timer);
+    this._stage.classList.remove('history');
+    this._card.classList.remove('outgrown');
+    document.removeEventListener('pointerdown', this._past.outside);
+  }
+
+  /** Zahodí načtenou historii entit z popisků; při dalším zobrazení se načte znovu. */
+  _dropPast() {
+    this._pastOff?.forEach((off) => off());
+    this._pastOff = null;
+    this._records = new Map();
+    this._pastResults = new Map();
+  }
+
+  /** Historie entit z popisků se načte až při prvním zobrazení, od začátku historie grafu. */
+  _loadPast() {
+    if (this._pastOff) return;
+    const plain = new Set();
+    const full = new Set(); // entity, u kterých jsou potřeba i atributy
+    const { current } = this._src;
+    if (current?.entity) (current.attribute ? full : plain).add(current.entity);
+    this._past.blocks.flatMap((b) => b.rows).forEach(({ cfg }) => {
+      if (isTemplate(cfg.value)) this._templateIds(cfg.value).forEach((id) => (/attr/.test(cfg.value) ? full : plain).add(id));
+      else if (cfg.entity) (cfg.attribute ? full : plain).add(cfg.entity);
+    });
+    // co už je načtené pro graf, se nenačítá znovu
+    const drawn = this._graphSources().map((s) => s.entity);
+    const load = (ids, attributes) => {
+      if (!ids.length) return null;
+      ids.forEach((id) => this._records.set(id, null));
+      return this._streamHistory(ids, attributes, () => this._historySince, (records) => {
+        ids.forEach((id) => this._records.set(id, mergeHistory(this._records.get(id) || [], records(id), this._historySince)));
+        if (this._pastX !== null) this._queueUpdate();
+      }, () => {
+        ids.forEach((id) => this._records.set(id, []));
+        this._queueUpdate();
+      });
+    };
+    this._pastOff = [load([...plain].filter((id) => !full.has(id) && !drawn.includes(id)), false), load([...full], true)].filter(Boolean);
+  }
+
+  /** Entity, na kterých záleží výsledek šablony: ty, které HA sleduje, a ty, které jsou v ní napsané. */
+  _templateIds(template) {
+    const written = template.match(/\b[a-z_]+\.\w+/g) || [];
+    return [...new Set([...this._results.get(template)?.entities || [], ...written])].filter((id) => id in this._hass.states);
+  }
+
+  /** Záznam entity v čase t; undefined = není, null = historie se teprve načítá. */
+  _recordAt(id, t) {
+    const drawn = this._graphSources().findIndex((s) => s.entity === id);
+    const list = this._records.has(id) ? this._records.get(id) : drawn < 0 ? [] : this._history?.lists[drawn];
+    return list ? recordAt(list, t) : null;
+  }
+
+  /**
+   * Výsledek šablony v čase t: HA ji spočítá s hodnotami z historie. Když přitom sáhne i na současný stav nebo čas,
+   * výsledek do té chvíle nepatří a zahodí se. undefined = nejde spočítat, null = teprve se počítá.
+   */
+  _pastResult(template, t) {
+    const now = Math.round(t);
+    const key = `${now} ${template}`;
+    if (this._pastResults.has(key)) return this._pastResults.get(key);
+    const records = this._templateIds(template).map((id) => [id, this._recordAt(id, t)]);
+    if (records.some(([, record]) => record === null)) return null;
+    const known = records.filter(([, record]) => record);
+    this._past.wanted.push([key, template, {
+      now,
+      states: Object.fromEntries(known.map(([id, { s }]) => [id, s])),
+      attributes: Object.fromEntries(known.filter(([, { a }]) => a).map(([id, { a }]) => [id, a])),
+    }]);
+    return null;
+  }
+
+  _renderPast(key, template, past) {
+    const results = this._pastResults;
+    if (results.has(key)) return;
+    results.set(key, null);
+    const done = (value) => {
+      if (results.get(key) !== null) return;
+      results.set(key, value);
+      sub.then((off) => off()).catch(() => { /* odběr nevznikl nebo je spojení zavřené */ });
+      if (results === this._pastResults && this._pastX !== null) this._showPast(this._pastX, true);
+    };
+    const sub = this._hass.connection.subscribeMessage((msg) => {
+      if ('error' in msg) {
+        if (msg.level === 'ERROR') done(undefined);
+        return;
+      }
+      const { all, time, domains, entities } = msg.listeners;
+      done(all || time || domains.length || entities.length ? undefined : msg.result);
+    }, { type: 'render_template', template: pastTemplate(template), variables: { user: this._hass.user?.name, past }, strict: true, report_errors: true });
+    sub.catch(() => done(undefined));
+  }
+
+  /** Text řádku v čase t: „–“ = hodnota z té doby není známá, „…“ = teprve se načítá. */
+  _formatPast(cfg, t, col) {
+    const { primary, entity, attribute } = cfg;
+    const [none, loading] = ['–', '…'];
+    const src = primary && this._src[primary];
+    const template = src?.template || (isTemplate(cfg.value) && cfg.value);
+    if (template) {
+      const value = this._pastResult(template, t);
+      if (value === undefined) return none;
+      if (value === null) return loading;
+      if (!src?.template) return asText(value);
+      return isNum(value) ? this._formatPoint(primary, Number(value)) : none;
+    }
+    if (!entity) return this._format(cfg);
+    const st = this._hass.states[entity];
+    if (!st) return none;
+    const text = (state) => this._hass.formatEntityState?.(st, state) ?? `${state} ${st.attributes.unit_of_measurement || ''}`;
+    if (!primary && !attribute && entity === this._config.graph.intensity) {
+      // průměr sloupce, aby odpovídal jeho výšce
+      const digits = st.state.split('.')[1]?.length || 0;
+      const parts = [col.above, -col.below].filter((part) => part).map((part) => text((part * this._drawn.graph.max).toFixed(digits)));
+      return parts.join(' / ') || text('0');
+    }
+    const record = this._recordAt(entity, t);
+    if (record === null) return loading;
+    const name = src ? src.attribute : attribute;
+    const value = name ? record?.a?.[name] : record?.s;
+    if (value === undefined || value === null) return none;
+    if (src && isNum(value)) return this._formatPoint(primary, Number(value));
+    return name ? this._hass.formatEntityAttributeValue?.(st, name, value) ?? String(value) : text(value);
+  }
+
+  /** Časový úsek ve formátu a časovém pásmu z profilu uživatele, u jiného dne i s datem. */
+  _formatRange(from, to) {
+    const { language, time_format: format, time_zone: zone } = this._hass.locale || {};
+    const timeZone = zone === 'server' ? this._hass.config?.time_zone : undefined;
+    const [a, b] = [from, to].map((t) => new Date(t * 1000));
+    const day = (d) => d.toLocaleDateString('en', { timeZone });
+    return new Intl.DateTimeFormat(format === 'system' ? undefined : language, {
+      timeZone, hour: 'numeric', minute: '2-digit',
+      ...(format === '12' ? { hourCycle: 'h12' } : format === '24' ? { hourCycle: 'h23' } : {}),
+      ...(day(a) === day(new Date()) ? {} : { day: 'numeric', month: 'numeric' }),
+    }).formatRange(a, b);
+  }
+
+  /** Ukáže hodnoty z doby, kterou zobrazuje sloupec grafu v místě x; null = skryje je. */
+  _showPast(x, redraw = false) {
+    const past = this._past;
+    const { graph, ctx, plan, size } = this._drawn || {};
+    const cols = x === null ? [] : graph?.cols.filter((c) => c.to !== undefined) || [];
+    if (!cols.length) return this._hidePast();
+    const off = (c) => Math.abs((c.l + c.r) / 2 - x);
+    const col = cols.reduce((a, b) => (off(b) < off(a) ? b : a));
+    const opened = this._pastX === null;
+    this._pastX = x;
+    if (!redraw && past.col === col) return;
+    past.col = col;
+    if (opened) {
+      this._stage.classList.add('history');
+      past.outside = (e) => { if (!e.composedPath().includes(this._stage)) this._hidePast(); };
+      document.addEventListener('pointerdown', past.outside);
+    }
+    this._loadPast();
+
+    const cx = (col.l + col.r) / 2;
+    const t = (col.from + col.to) / 2;
+    const v = this._values;
+    const { X, barBox, WALL_L, WALL_R } = ctx;
+    const barTop = plan.above.extent;
+    const height = barTop + barBox + plan.below.extent;
+    past.wanted = [];
+
+    // stejná místa jako dnešní popisky; interval, který má nulovou šířku jen teď, dnešní místo nemá
+    const placed = [plan.above, plan.below].flatMap(({ lanes }) => lanes.flat());
+    const wasAt = this._graphMode.axis === 'time' && this._src.current?.entity && this._currentAt(t);
+    const shown = past.blocks.filter((b) => {
+      b.node.style.display = 'none';
+      b.at = placed.includes(b.live) ? b.live.at : null;
+      if (b.kind === 'point') return b.at;
+      const other = v[b.from === 'current' ? b.to : b.from];
+      if (other === null || !hasContent(b)) return false;
+      const flat = (value) => typeof value === 'number' && Math.abs(X(value) - X(other)) < 0.5;
+      [b.x1, b.x2] = [cx, X(other)].sort((p, q) => p - q);
+      return (b.at || flat(v.current)) && !flat(wasAt);
+    });
+    shown.forEach((b) => {
+      this._measure(b, (cfg) => this._formatPast(cfg, t, col), (id) => {
+        const record = this._recordAt(id, t);
+        const st = this._hass.states[id];
+        return st && record ? { ...st, state: record.s, attributes: { ...st.attributes, ...record.a } } : st;
+      });
+      b.mid = b.kind === 'point' ? cx : (b.x1 + b.x2) / 2;
+    });
+    // popisky si vyhýbají jen mezi sebou
+    const lanes = new Map();
+    shown.filter((b) => b.at).forEach((b) => {
+      b.top = b.at.top;
+      lanes.set(b.at.lane, [...(lanes.get(b.at.lane) || []), b]);
+    });
+    lanes.forEach((list) => lineUp(list, WALL_L, WALL_R));
+    const done = [...lanes.values()].flat();
+    const bar = ['above', 'below'].filter((side) => col[side]).map((side) => {
+      const dir = side === 'above' ? -1 : 1;
+      const zero = barTop + (dir > 0 ? barBox : 0) + dir * GRAPH.ZERO;
+      return { zero, tip: zero + dir * col[side] * size };
+    });
+    shown.filter((b) => !b.at).forEach((b) => {
+      this._placeSpare(b, done, bar.map(({ zero, tip }) => ({ left: col.l, w: col.r - col.l, top: Math.min(zero, tip), h: Math.abs(tip - zero) })));
+      done.push(b);
+    });
+
+    const n = (y) => Math.round(y) + 0.5;
+    const line = (x1, y1, x2, y2, b) => `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}"${b.line ? ` style="stroke:${b.line}"` : ''}/>`;
+    const lines = done.map((b) => {
+      const { yl, near, dir } = b.at;
+      if (b.kind === 'span') return line(b.x1, yl, b.x2, yl, b) + line(b.x1, yl, b.x1, near, b) + line(b.x2, yl, b.x2, near, b);
+      const from = dir < 0 ? b.top + b.h + 2 : b.top - 2;
+      return dir * (from - near) > 0 ? line(cx, from, cx, near, b) : '';
+    });
+    const marks = bar.map(({ zero, tip }) => (this._config.graph.chart_type === 'line'
+      ? `<line class="mark" x1="${cx}" x2="${cx}" y1="${zero}" y2="${tip}"/><circle class="mark" cx="${cx}" cy="${tip}" r="5"/>`
+      : `<rect class="mark" x="${col.l - 1}" width="${col.r - col.l + 2}" y="${Math.min(zero, tip)}" height="${Math.abs(tip - zero)}" rx="2"/>`));
+    past.svg.innerHTML = lines.join('') + marks.join('');
+    done.forEach((b) => { b.node.style.maxWidth = b.w < b.w0 ? `${b.w}px` : ''; });
+    done.forEach((b) => {
+      Object.assign(b.node.style, { left: `${b.left}px`, top: `${b.top}px` });
+      this._readRows(b);
+    });
+    done.forEach((b) => this._centerRows(b, b.left, b.top));
+    past.when.textContent = this._formatRange(col.from, col.to);
+    past.when.style.top = `${barTop + barBox / 2}px`;
+    const half = past.when.offsetWidth / 2;
+    past.when.style.left = `${clamp(cx, half, ctx.W - half)}px`;
+    this._card.classList.toggle('outgrown', done.some((b) => b.top < 0 || b.top + b.h > height));
+
+    // dnešní verze zobrazených popisků zmizí, a s nimi i ty, které by zpod historických jen vykukovaly
+    const replaced = new Set(done.map((b) => b.live));
+    placed.forEach((b) => {
+      const box = { left: b.node.offsetLeft, w: b.node.offsetWidth, top: b.at.top, h: b.h };
+      b.node.classList.toggle('gone', replaced.has(b) || done.some((o) => overlaps(o, box)));
+    });
+    [...this._lines.children, ...this._halo.children].forEach((l) => l.classList.toggle('gone', replaced.has(l.owner)));
+
+    // při rychlém přejíždění se šablony nepočítají pro každý sloupec
+    clearTimeout(past.timer);
+    const { wanted } = past;
+    if (wanted.length) past.timer = setTimeout(() => wanted.forEach((args) => this._renderPast(...args)), 100);
+  }
+
+  /** Aktuální hodnota v čase t, null = není známá. */
+  _currentAt(t) {
+    const { entity, attribute } = this._src.current;
+    const record = this._recordAt(entity, t);
+    const raw = attribute ? record?.a?.[attribute] : record?.s;
+    return isNum(raw) ? Number(raw) : null;
+  }
+
+  /** Najde volné místo intervalu, který dnes na kartě není: nejdřív v dnešních vrstvách, nakonec za ostatními popisky. */
+  _placeSpare(b, others, bars) {
+    const { plan, ctx } = this._drawn;
+    const { WALL_L, WALL_R, barBox, LG } = ctx;
+    const barTop = plan.above.extent;
+    const height = barTop + barBox + plan.below.extent;
+    b.w = Math.min(b.w, WALL_R - WALL_L);
+    const wanted = b.mid - b.w / 2;
+    const lefts = [wanted, ...others.flatMap((o) => [o.left + o.w + 8, o.left - b.w - 8])]
+      .map((left) => clamp(left, WALL_L, WALL_R - b.w)).filter((left) => left <= b.x2 && left + b.w >= b.x1)
+      .sort((p, q) => Math.abs(p - wanted) - Math.abs(q - wanted));
+    const first = b.pos === 'auto' ? b.def : b.pos;
+    const spots = [first, first === 'above' ? 'below' : 'above'].flatMap((side) => {
+      const above = side === 'above';
+      const [lo, hi] = above ? [0, barTop - GAP - b.h] : [barTop + barBox + GAP, height - b.h];
+      return [...plan[side].lanes.map((lane) => lane[0]?.at.yl - b.h / 2), above ? lo : hi]
+        .filter((top) => top >= lo && top <= hi).map((top) => ({ side, top }));
+    });
+    const free = (taken) => {
+      for (const { side, top } of spots) {
+        const left = lefts.find((x) => !taken.some((o) => overlaps({ left: x, w: b.w, top, h: b.h }, o)));
+        if (left !== undefined) return { side, top, left };
+      }
+      return null;
+    };
+    const beyond = () => {
+      const above = first === 'above';
+      const same = others.filter((o) => (o.at.dir < 0) === above);
+      const top = above ? Math.min(barTop - GAP, ...same.map((o) => o.top - LG)) - b.h
+        : Math.max(barTop + barBox + GAP, ...same.map((o) => o.top + o.h + LG));
+      return { side: first, top, left: lefts[0] ?? clamp(wanted, WALL_L, WALL_R - b.w) };
+    };
+    const { side, top, left } = free([...others, ...bars]) || free(others) || beyond();
+    const dir = side === 'above' ? -1 : 1;
+    Object.assign(b, { top, left, at: { dir, yl: top + b.h / 2, near: (dir < 0 ? barTop : barTop + barBox) + dir * STEM } });
   }
 
   /** Výška karty, vyplnění lišty a úchyty. */
@@ -2536,12 +3046,13 @@ class IntervalSliderCard extends HTMLElement {
     this._update();
   }
 
-  _bindActions(target, cfg) {
+  _bindActions(target, cfg, skip) {
     const config = { entity: cfg.entity, ...Object.fromEntries(ACTIONS.map((a) => [a, cfg[a] || { action: 'none' }])) };
     bindHaActions(target, { hasHold: hasAction(cfg.hold_action), hasDoubleClick: hasAction(cfg.double_tap_action) });
     // akci (more-info, navigate, url, toggle, perform-action...) provede samo HA
     target.addEventListener('action', (e) => {
       e.stopPropagation();
+      if (skip?.(e.detail.action)) return;
       this.dispatchEvent(new CustomEvent('hass-action', { bubbles: true, composed: true, detail: { action: e.detail.action, config } }));
     });
   }
@@ -2738,6 +3249,8 @@ const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
         ])),
         only(on, sel('overlap', choice(t.overlaps))),
         only(on && graph.overlap !== 'none', sel('label_transparency', PERCENT)),
+        only(on, sel('history_popup', BOOL)),
+        only(on && graph.history_popup, sel('history_intervals', BOOL)),
         only(on, sel('color_from', colors)),
         only(on, sel('color_to', colors)),
         only(on, sel('transparency', PERCENT)),

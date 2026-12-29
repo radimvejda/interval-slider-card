@@ -194,6 +194,8 @@ graph:
 | `bar_gap` | 2 | Gap between bars in px |
 | `max_height` | free space | Height of the highest bar in px |
 | `max_layers` | free space | Height of the highest bar as the real height of this many label layers on the side of the graph. Missing layers count as single-line ones. With both limits set, the lower one applies |
+| `history_popup` | false | Pointing at the graph shows the [values from history](#values-from-history) |
+| `history_intervals` | false | With `history_popup`: also the intervals that begin or end at `current` |
 
 - Positive values are drawn above the slider and negative values below it, in the same scale. Each side has its own zero
   at the edge of the slider. The highest bar always has the full height.
@@ -213,6 +215,30 @@ graph:
   including zeros.
 - Lines of points and intervals, and the line of the graph, have a thin outline in the card background color.
 - With a fixed or minimum card height, a graph without a height limit fills the remaining space.
+
+### Values from history
+
+With `history_popup: true`, pointing at a bar or at a point of the line shows the label of `current` with all its entities
+as they were at that time, and with `history_intervals: true` also the intervals that begin or end at `current`. They
+replace the present ones, the time of the bar is shown on the slider and the rest of the card is dimmed.
+
+- **Mouse:** point at the graph. Clicks work as usual.
+- **Touch:** tap the graph, or drag sideways to go through the bars. A tap elsewhere hides the values. A tap on the graph
+  does not run the `tap_action` of the card; labels and handles keep their actions.
+- The row of the `intensity` entity shows the average of the bar, the other rows the state in the middle of its time. With
+  the value axis, the time is the one of the last pass.
+- An interval that has a zero width now, for example from `current` to a `target` that was already reached, is shown when
+  it had some width at that time. `start` and `target` stay where they are now.
+- The entities must be stored by the recorder. Their history is loaded when the values are shown for the first time.
+  Attributes take more data, because Home Assistant sends all attributes of the entity.
+- `…` means that the value is loading, `–` that it is not known for that time.
+
+**Templates** in the values are calculated by Home Assistant with the states, attributes and time of that moment. This
+works for `states('…')`, `states.sensor.x.state`, `state_attr`, `is_state`, `is_state_attr`, `has_value`, `now()` and
+`utcnow()`, together with any formatting and calculations. A template that also reads anything else from the present shows
+`–` rather than a wrong value: `states` with `rounded` or `with_unit`, functions used as filters or tests
+(`'sensor.x' | states`), `last_changed`, `expand`, loops over all entities, `today_at`, `relative_time`, `time_since` and
+`time_until`. Names, icons and colors from templates stay as they are now.
 
 ## Templates
 
