@@ -6,6 +6,13 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.15.1
+
+### Fixed
+
+- Card with a limited height: the value or label of an interval is shortened only when it is wider than the interval. Before, all
+  long values were shortened to the same small width, even with free space around them.
+
 ## 1.15.0
 
 ### Changed

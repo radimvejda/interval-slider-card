@@ -11,19 +11,22 @@ ha-card {
 }
 /* pevná výška: nejdřív se zkracují a mizí názvy a popisky, potom hodnoty a nakonec další řádky */
 .stage.fit1 .name,
-.stage.fit1 .caption {
+.stage.fit1 .caption:not(:only-child) {
   max-width: 80px;
 }
 .stage.fit2 .name,
-.stage.fit2 .caption {
+.stage.fit2 .caption:not(:only-child) {
   max-width: 36px;
 }
 .stage.fit3 .name,
 .stage.fit3 .caption:not(:only-child) {
   display: none;
 }
-.stage.fit4 .value {
+.stage.fit4 .block:not(.span) .value {
   max-width: 52px;
+}
+.stage.fit4 .span {
+  max-width: min(100%, var(--rsc-room));
 }
 .stage.fit5 .row ~ .row {
   display: none;

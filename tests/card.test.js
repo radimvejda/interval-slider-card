@@ -78,6 +78,31 @@ test('popisky se nepřekrývají a zůstanou v kartě, ani když je úzká', asy
   }
 });
 
+test('při malé výšce se popisek intervalu zkrátí jen na šířku intervalu', async () => {
+  const energy = '1234567890 kWh';
+  const shortened = async (width) => {
+    // na tuto výšku se musí skrýt i druhý řádek, hodnoty jsou proto zkrácené nejvíc, jak to jde
+    const [first, second] = CHARGING.intervals;
+    const intervals = [{ ...first, entities: ['sensor.energy', 'sensor.power'] }, second];
+    await show({ ...CHARGING, intervals, height: 140 }, width);
+    await page.evaluate(async () => {
+      window.card.hass = window.makeHass({ 'sensor.energy': 1234567890 });
+      await window.settle();
+    });
+    return page.evaluate(
+      (texts) =>
+        Object.fromEntries(
+          [...window.root.querySelectorAll('.value, .caption')]
+            .filter((node) => node.offsetWidth && texts.includes(node.textContent))
+            .map((node) => [node.textContent, node.scrollWidth > node.clientWidth]),
+        ),
+      [energy, 'Full charge'],
+    );
+  };
+  assert.deepEqual(await shortened(600), { [energy]: false, 'Full charge': false });
+  assert.equal((await shortened(300))[energy], true);
+});
+
 test('změna stavu se projeví', async () => {
   await show(CHARGING);
   await page.evaluate(async () => {

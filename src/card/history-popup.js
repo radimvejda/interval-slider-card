@@ -2,7 +2,7 @@ import { GRAPH } from '../graph/columns.js';
 import { mergeHistory, recordAt } from '../graph/time.js';
 import { hasAction } from '../ha/elements.js';
 import { isPast, pastEntity, pastTemplate, renderOnce, templateIds } from '../history/templates.js';
-import { hasContent, overlaps } from '../layout/geometry.js';
+import { SPAN_GAP, hasContent, overlaps } from '../layout/geometry.js';
 import { VARIANTS, findLayout } from '../layout/search.js';
 import { SVG, asText, clamp, el, flag, isNum, isTemplate } from '../utils.js';
 import { formatMoment } from './moment.js';
@@ -342,10 +342,11 @@ export class HistoryPopup {
     shown.forEach((b) => {
       labels.fill(b, (cfg) => this.format(cfg, t, column), stateAt);
       b.anchor = (b.x1 + b.x2) / 2;
+      if (b.kind === 'span') labels.setRoom(b);
     });
     labels.measure(shown);
     shown.forEach((b) => {
-      b.fits = b.width + 8 <= b.x2 - b.x1;
+      b.fits = b.width + SPAN_GAP <= b.x2 - b.x1;
     });
     return shown;
   }

@@ -1,7 +1,7 @@
 import { previews } from './previews.js';
 import { heightOf } from '../config/height.js';
 import { GRAPH } from '../graph/columns.js';
-import { hasContent, makeCtx, placeBlock } from '../layout/geometry.js';
+import { SPAN_GAP, hasContent, makeCtx, placeBlock } from '../layout/geometry.js';
 import { findLayout } from '../layout/search.js';
 import { asText, setText } from '../utils.js';
 
@@ -41,6 +41,13 @@ export class Labels {
     });
   }
 
+  /** Šířka, na kterou se smí zkrátit popisek intervalu: místo mezi jeho svislicemi, v úzkém intervalu nejmenší čitelná šířka. */
+  setRoom(b) {
+    let least = 36;
+    if (b.rows.length) least = b.rows.some((r) => r.icon) ? 80 : 60;
+    b.node.style.setProperty('--rsc-room', `${Math.max(least, Math.floor(b.x2 - b.x1 - SPAN_GAP))}px`);
+  }
+
   /** Změří vyplněné bloky; čtou se najednou, aby prohlížeč nepřepočítával stránku po každém z nich. */
   measure(blocks) {
     blocks.forEach((b) => {
@@ -66,6 +73,7 @@ export class Labels {
         i.x1 = Math.min(ctx.toX(a), ctx.toX(b));
         i.x2 = Math.max(ctx.toX(a), ctx.toX(b));
         i.anchor = (i.x1 + i.x2) / 2;
+        this.setRoom(i);
         return true;
       })
       .sort((a, b) => a.x2 - a.x1 - (b.x2 - b.x1));
@@ -91,7 +99,7 @@ export class Labels {
     this.measure([...intervals, ...points]);
     [...intervals, ...points].forEach((b) => placeBlock(ctx, b));
     intervals.forEach((i) => {
-      i.fits = i.width + 8 <= i.x2 - i.x1;
+      i.fits = i.width + SPAN_GAP <= i.x2 - i.x1;
     });
     return { intervals, points };
   }
