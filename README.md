@@ -196,6 +196,7 @@ graph:
 | `max_layers` | free space | Height of the highest bar as the real height of this many label layers on the side of the graph. Missing layers count as single-line ones. With both limits set, the lower one applies |
 | `history_popup` | false | Pointing at the graph shows the [values from history](#values-from-history) |
 | `history_intervals` | false | With `history_popup`: also the intervals that begin or end at `current` |
+| `history_transparency` | 70 | Transparency of the rest of the card in % while the values from history are shown, 0 is fully visible |
 
 - Positive values are drawn above the slider and negative values below it, in the same scale. Each side has its own zero
   at the edge of the slider. The highest bar always has the full height.

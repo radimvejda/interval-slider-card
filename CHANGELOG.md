@@ -6,6 +6,13 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.13.0
+
+### Added
+
+- `history_transparency` in `graph`, in the visual editor `Card transparency in history`: how transparent the rest of the
+  card is while the values from history are shown. The default 70 % is the same as before.
+
 ## 1.12.1
 
 ### Changed

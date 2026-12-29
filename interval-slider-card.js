@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.12.1';
+const VERSION = '1.13.0';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -88,7 +88,7 @@ state-badge.icon{line-height:16px;border-radius:50%;color:var(--state-icon-color
 .hit{position:absolute;touch-action:pan-y pinch-zoom}
 .past{position:absolute;inset:0;z-index:3;display:none;pointer-events:none;--rsc-label-opacity:100%}
 .stage.history .past{display:block}
-.stage.history>:not(.past){opacity:.3}
+.stage.history>:not(.past){opacity:var(--rsc-history-opacity)}
 .stage.history .gone{opacity:0}
 .past line{stroke:color-mix(in srgb,var(--rsc-current) 55%,var(--ha-card-background,var(--card-background-color,#fff)))}
 .past .mark{fill:var(--rsc-graph-to);stroke:none}
@@ -189,7 +189,7 @@ const STRINGS = {
       intensity: 'Intensity (bar height)', start_time: 'From', end_time: 'To', axis: 'Horizontal axis', time_range: 'Time range', width: 'Graph width', chart_type: 'Graph type', color_from: 'Color at the slider', color_to: 'Color at the top',
       transparency: 'Graph transparency', overlap: 'Labels over the graph', label_transparency: 'Label background transparency', max_height: 'Maximum height', max_layers: 'Maximum height in label layers',
       bar_gap: 'Gap between bars', hours_to_show: 'Count',
-      history_popup: 'Values from history', history_intervals: 'Intervals in history',
+      history_popup: 'Values from history', history_intervals: 'Intervals in history', history_transparency: 'Card transparency in history',
     },
     // popisky, které se v seznamech entit a intervalů liší od společných
     entry_labels: { font_size: 'Value font size', state_color: 'Color icon by state' },
@@ -232,6 +232,7 @@ const STRINGS = {
       transparency: '0 %: fully visible.',
       history_popup: 'Pointing at the graph or tapping it shows the current value and its entities as they were at that time.',
       history_intervals: 'Also the intervals that begin or end at the current value.',
+      history_transparency: 'The rest of the card while the values from history are shown. 0 %: fully visible.',
     },
   },
   cs: {
@@ -311,7 +312,7 @@ const STRINGS = {
       intensity: 'Intenzita (výška sloupce)', start_time: 'Od', end_time: 'Do', axis: 'Vodorovná osa', time_range: 'Časový rozsah', width: 'Šířka grafu', chart_type: 'Typ grafu', color_from: 'Barva u posuvníku', color_to: 'Barva na konci',
       transparency: 'Průhlednost grafu', overlap: 'Popisky přes graf', label_transparency: 'Průhlednost pozadí popisků', max_height: 'Maximální výška', max_layers: 'Maximální výška ve vrstvách popisků',
       bar_gap: 'Mezera mezi sloupci', hours_to_show: 'Počet',
-      history_popup: 'Hodnoty z historie', history_intervals: 'Intervaly v historii',
+      history_popup: 'Hodnoty z historie', history_intervals: 'Intervaly v historii', history_transparency: 'Průhlednost karty v historii',
     },
     entry_labels: { font_size: 'Velikost písma hodnoty', state_color: 'Barva ikony podle stavu' },
     interval_labels: { from: 'Od', to: 'Do', entities: 'Entity' },
@@ -353,6 +354,7 @@ const STRINGS = {
       transparency: '0 %: plně viditelný.',
       history_popup: 'Po najetí nebo klepnutí do grafu se ukáže aktuální hodnota a její entity tak, jak byly v tu chvíli.',
       history_intervals: 'I intervaly, které u aktuální hodnoty začínají nebo končí.',
+      history_transparency: 'Zbytek karty, když se ukazují hodnoty z historie. 0 %: plně viditelný.',
     },
   },
 };
@@ -402,7 +404,7 @@ const POINT_KEYS = [...ENTRY_KEYS, 'label', 'label_position', 'show_value', 'sho
 const INTERVAL_KEYS = ['from', 'to', 'label', 'line_color', 'block_font_size', 'position', 'layer', 'entities'];
 const GRAPH_KEYS = ['intensity', 'chart_type', 'axis', 'time_range', 'hours_to_show', 'start_time', 'end_time', 'width',
   'color_from', 'color_to', 'transparency', 'overlap', 'label_transparency',
-  'max_height', 'max_layers', 'bar_gap', 'history_popup', 'history_intervals'];
+  'max_height', 'max_layers', 'bar_gap', 'history_popup', 'history_intervals', 'history_transparency'];
 const CARD_KEYS = ['title', ...KEYS, 'intervals', 'graph', 'step', 'bar_height', 'current_color', 'target_color', 'line_color',
   'font_size', 'layer_gap', 'short_stems', 'icon_color', 'state_color', 'show_icon', 'show_name', 'theme',
   'height', 'min_height', 'max_height', ...ACTIONS];
@@ -601,7 +603,7 @@ const color = (value) => {
 const GRAPH_DEFAULTS = {
   chart_type: 'bar', color_from: 'card-background', color_to: 'fulfilled', transparency: 0, overlap: 'tips', label_transparency: 50,
   bar_gap: 2, hours_to_show: 24, axis: 'time', time_range: 'session', width: 'position',
-  history_popup: false, history_intervals: false,
+  history_popup: false, history_intervals: false, history_transparency: 70,
 };
 const GRAPH = {
   BAR: 6, // šířka sloupce
@@ -2041,6 +2043,7 @@ class IntervalSliderCard extends HTMLElement {
       '--rsc-thumb': tgt,
       '--rsc-graph-from': color(this._val(c.graph.color_from) || GRAPH_DEFAULTS.color_from),
       '--rsc-graph-to': color(this._val(c.graph.color_to) || GRAPH_DEFAULTS.color_to),
+      '--rsc-history-opacity': `${100 - percent(c.graph.history_transparency, GRAPH_DEFAULTS.history_transparency)}%`,
       // bez grafu zůstává pozadí popisků plné
       '--rsc-label-opacity': `${c.graph.intensity ? 100 - percent(c.graph.label_transparency, GRAPH_DEFAULTS.label_transparency) : 100}%`,
     }).forEach(([k, v]) => this._card.style.setProperty(k, v));
@@ -3284,6 +3287,7 @@ const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
         only(on && graph.overlap !== 'none', sel('label_transparency', PERCENT)),
         only(on, sel('history_popup', BOOL)),
         only(on && graph.history_popup, sel('history_intervals', BOOL)),
+        only(on && graph.history_popup, sel('history_transparency', PERCENT)),
         only(on, sel('color_from', colors)),
         only(on, sel('color_to', colors)),
         only(on, sel('transparency', PERCENT)),
