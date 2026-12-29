@@ -6,6 +6,39 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.7.0
+
+### Added
+
+- Option `use_entity_range` for `start` and `target`: `min` and `max` are taken from the range of the entity. In the visual
+  editor (`Use entity range`) they are then shown filled in and disabled. The editor turns the option on when an entity
+  is selected and the end of the range is not set yet.
+- Colors `primary-text` and `secondary-text`.
+- An interval can have only a `label`, without entities.
+- Keyboard: Page Up and Page Down move a handle by a tenth of the range.
+- Visual editor: a note with the entities that a handle can control.
+
+### Changed
+
+- The card title is the standard card header of Home Assistant, so it is larger and the card with a title is higher.
+- `theme` is applied the same way as Home Assistant does it for views, including derived colors and the base of dark
+  themes.
+- The default font size of labels follows the theme.
+- Keyboard: a value is sent after the key is released, not with every press.
+- Visual editor: options with several choices are dropdowns, the attribute is selected from a list and is shown only for
+  entities that have attributes, and the actions in the window of a listed entity are in a collapsed section.
+- Visual editor: default actions, colors and the gap between layers are shown as selected. Custom colors from YAML are
+  shown too.
+- Visual editor: the text of an interval is named `Label`, the same as for points.
+- Visual editor: typos are only reported when the editor opens. They are corrected with the next change or with the
+  button `Correct`.
+
+### Fixed
+
+- The handle of a fan moves by the speed steps of the fan. The option `step` does not apply to it.
+- Visual editor: the default line color of an interval was shown as `Expected` even when the card had another
+  `line_color`, and `Expected` could not be selected.
+
 ## 1.6.0
 
 ### Added

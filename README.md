@@ -53,6 +53,11 @@ range.
 `climate`, `fan` or `cover`. The card writes only to these two entities.
 The `start` handle needs `min` and the `target` handle needs `max`. Without it the handle is turned off and the card
 shows a message; `show_handle: false` hides both.
+With `use_entity_range: true` at `start` or `target`, the range comes from the entity: `start` sets `min` and `target` sets
+`max`, and when the other of the two points is not used, both ends. A `min` or `max` set in the configuration is then not used.
+A fan and a cover have the range 0 to 100.
+With the keyboard, arrows move a handle by one step, Page Up and Page Down by a tenth of the range, and Home and End to its
+limits. The value is sent after the key is released.
 The two handles never cross: `start` stops at `target` and `target` stops at `start`. When the entities are set the other
 way round outside the card, for example by an automation, the card draws the part between them and does not change them.
 Dragging either handle puts them back in order.
@@ -66,12 +71,12 @@ Dragging either handle puts them back in order.
 | `intervals` | | List of intervals |
 | `graph` | | [Progress graph](#progress-graph) settings |
 | `unit` | from the entities | Unit of the point values |
-| `step` | from the entity | Step of the handles |
+| `step` | from the entity | Step of the handles. A fan always uses its own step |
 | `bar_height` | theme | Thickness in px: 2–8 thin slider, 20–80 wide slider |
 | `current_color` | Tile slider color | Filled part |
 | `target_color` | `current_color` | Expected part and target handle |
 | `line_color` | `expected` | Leader lines |
-| `font_size` | | Default font size of all blocks |
+| `font_size` | theme | Default font size of all blocks |
 | `layer_gap` | 8 | Minimum gap between label layers in px |
 | `short_stems` | false | Outer stems end at the edge of their layer |
 | `show_icon` | true | Show icons |
@@ -84,7 +89,7 @@ Dragging either handle puts them back in order.
 | `height` | | Fixed card height in px; labels are shortened or hidden to fit |
 | `tap_action`, `hold_action`, `double_tap_action` | | Actions of the empty card area |
 
-Colors are a Home Assistant color name, `#hex`, `rgb(...)`, `[r, g, b]`, one of the slider colors
+Colors are a Home Assistant color name (also `primary-text` and `secondary-text`), `#hex`, `rgb(...)`, `[r, g, b]`, one of the slider colors
 `fulfilled`, `expected`, `out-of-range`, or `card-background`, which follows the background of the card. The last four
 do not apply to `current_color` and `target_color`.
 
@@ -103,6 +108,7 @@ All entity options below, plus:
 | `line_color` | card `line_color` | Color of the leader line |
 | `block_font_size` | | Font size of the whole block |
 | `show_handle` | true | `start` (needs `min`) and `target` (needs `max`) only |
+| `use_entity_range` | false | `start` and `target` only: take `min` and `max` from the range of the entity |
 | `current_limit` | `none` | `start` and `target` only: `min` or `max` keeps the handle on one side of the current value |
 
 ## Interval options
@@ -111,7 +117,7 @@ All entity options below, plus:
 |---|---|---|
 | `from`, `to` | | `min`, `start`, `current`, `target` or `max` |
 | `label` | | Caption |
-| `entities` | | Values shown for the interval |
+| `entities` | | Values shown for the interval. An interval needs a `label` or at least one entity |
 | `position` | `auto` | `above`, `below` or `auto` |
 | `layer` | `auto` | Label layer `1` to `5` counted from the slider, or `auto`. See [Fixed layers](#fixed-layers) |
 | `line_color` | card `line_color` | Color of the interval line |
@@ -227,7 +233,8 @@ current:
 
 ## Unknown options
 
-A key with a single-letter typo is corrected and reported on the card. Any other unknown key is kept
+A key with a single-letter typo is reported and the card uses the corrected one. The saved configuration changes only when
+you correct it in the visual editor. Any other unknown key is kept
 in the configuration, ignored, and reported.
 
 ## Changes

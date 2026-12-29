@@ -42,6 +42,7 @@ min:
 start:
   entity: input_number.ev_start_soc
   current_limit: max           # start cannot go above the current value (min = not below, none = no limit)
+  # use_entity_range: true     # min is taken from the range of the entity (at target: max)
   # show_handle: false         # start handle (needs min and an entity that can be controlled)
 current:
   entity: sensor.ev_soc
