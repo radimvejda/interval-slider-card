@@ -62,19 +62,4 @@ export class Formatter {
     }
     return this.card.hass.formatEntityState?.(st) ?? `${st.state} ${st.attributes.unit_of_measurement || ''}`;
   }
-
-  /** Časový úsek ve formátu a časovém pásmu z profilu uživatele, u jiného dne i s datem. */
-  range(from, to) {
-    const { language, time_format: format, time_zone: zone } = this.card.hass.locale || {};
-    const timeZone = zone === 'server' ? this.card.hass.config?.time_zone : undefined;
-    const [a, b] = [from, to].map((t) => new Date(t * 1000));
-    const day = (d) => d.toLocaleDateString('en', { timeZone });
-    return new Intl.DateTimeFormat(format === 'system' ? undefined : language, {
-      timeZone,
-      hour: 'numeric',
-      minute: '2-digit',
-      ...(format === '12' ? { hourCycle: 'h12' } : format === '24' ? { hourCycle: 'h23' } : {}),
-      ...(day(a) === day(new Date()) ? {} : { day: 'numeric', month: 'numeric' }),
-    }).formatRange(a, b);
-  }
 }

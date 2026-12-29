@@ -14,13 +14,16 @@ graph:
 
 With `history_popup: true`, pointing at a bar or at a point of the line shows the label of `current` with all its entities
 as they were at that time, and with `history_intervals: true` also the intervals that begin or end at `current`. They
-replace the present ones, the time of the bar is shown on the slider and the rest of the card is dimmed.
+replace the present ones and the rest of the card is dimmed. With the time axis, the slider shows which time they belong to.
 
 - **Mouse:** point at the graph. Clicks work as usual.
 - **Touch:** tap the graph, or drag sideways to go through the bars. A tap elsewhere hides the values. A tap on the graph
   does not run the `tap_action` of the card; labels and handles keep their actions.
-- The row of the `intensity` entity shows the average of the bar, the other rows the state in the middle of its time. With
-  the value axis, the time is the one of the last pass.
+- The row of the `intensity` entity shows the average of the bar, the other rows the state in the middle of its time.
+- **Time axis:** the time on the slider is the middle of the bar. It is as precise as the bars: with seconds for bars shorter than
+  a minute, only the date for bars of a day or longer. The date is added when the graph does not lie within today, the year
+  when it does not lie within this year. The format follows your Home Assistant profile.
+- **Value axis:** no time is shown. When the slider passed the place more than once, the labels belong to the last pass.
 - An interval that has a zero width now, for example from `current` to a `target` that was already reached, is shown when
   it had some width at that time. `start` and `target` stay where they are now.
 - The entities must be stored by the recorder. Their history is loaded when the values are shown for the first time.

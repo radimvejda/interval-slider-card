@@ -126,6 +126,20 @@ test('ukázání na graf zobrazí hodnoty z historie', async () => {
   await page.evaluate(() => window.settle());
   const level = Number.parseInt(await page.locator('.past .block').first().innerText(), 10);
   assert.ok(level > 20 && level < 50, `hodnota z historie: ${level}`);
+  assert.match(await page.locator('.past .when').innerText(), /^[^–]*\d:\d\d(:\d\d)?$/);
+});
+
+test('na ose hodnoty se čas neukazuje', async () => {
+  await show({ ...CHARGING, graph: { ...GRAPH, axis: 'value' } });
+  const hit = await page.evaluate(() => {
+    const [box] = [...window.root.querySelectorAll('.hit')]
+      .map((h) => h.getBoundingClientRect())
+      .filter((r) => r.width);
+    return { x: box.left + box.width * 0.5, y: box.top + box.height / 2 };
+  });
+  await page.mouse.move(hit.x, hit.y);
+  await page.locator('.past .block').first().waitFor();
+  assert.equal(await page.locator('.past .when').isVisible(), false);
 });
 
 test('editor uloží změnu a nezmění ostatní nastavení', async () => {

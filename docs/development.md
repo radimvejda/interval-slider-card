@@ -35,7 +35,7 @@ To try a change in Home Assistant, copy `interval-slider-card.js` to `/config/ww
 | `card/handles.js` | Slider bar and handles, and sending of the value |
 | `card/graph-history.js` | Subscription to the history and the data of the graph |
 | `card/history-popup.js` | Values from history |
-| `card/live-templates.js`, `card/formatter.js`, `card/alerts.js` | Templates, formatted values and messages |
+| `card/live-templates.js`, `card/formatter.js`, `card/moment.js`, `card/alerts.js` | Templates, formatted values and times, messages |
 | `layout/` | Placement of the labels, without access to the page |
 | `graph/` | Calculation of the bars and times, without access to the page |
 | `history/templates.js` | Rewrites templates so that Home Assistant calculates them for the past |

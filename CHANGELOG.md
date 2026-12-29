@@ -6,6 +6,15 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.15.0
+
+### Changed
+
+- Values from history with the time axis: the slider shows the one moment the labels belong to, instead of the time range of the
+  bar. It is as precise as the bars of the graph: with seconds, with minutes, or only the date. All bars of a graph use the
+  same format, and the date follows the date format of the Home Assistant profile.
+- Values from history with the value axis: no time is shown.
+
 ## 1.14.3
 
 ### Changed
