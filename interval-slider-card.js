@@ -232,6 +232,7 @@ const cs = {
     icon_color: 'Barva ikony',
     state_color: 'Barva ikon podle stavu',
     theme: 'Motiv',
+    no_background: 'Bez rámování',
     height_value: 'Výška karty',
     height_mode: 'Druh výšky',
     intensity: 'Intenzita (výška sloupce)',
@@ -277,6 +278,7 @@ const cs = {
     tip: 'V historii se ukáže „–“. Pro historii použijte šablonový senzor (Nastavení → Zařízení a služby → Pomocníci).',
   },
   helpers: {
+    no_background: 'Skryje pozadí, rámeček i odsazení karty, například v popupu.',
     bar_height:
       'Určuje i tvar posuvníku. 2–8 px: úzký posuvník s kulatým úchytem (3× tloušťka). 20–80 px: široký posuvník ' +
       's úchytem na polovinu výšky. Prázdné: široký podle motivu (jinak 42 px). Úzký posuvník v HA má 4 px.',
@@ -422,6 +424,7 @@ const en = {
     icon_color: 'Icon color',
     state_color: 'Color icons by state',
     theme: 'Theme',
+    no_background: 'No frame',
     height_value: 'Card height',
     height_mode: 'Height type',
     intensity: 'Intensity (bar height)',
@@ -468,6 +471,7 @@ const en = {
     tip: 'The history shows “–”. For the history, use a template sensor (Settings → Devices & services → Helpers).',
   },
   helpers: {
+    no_background: 'Hides the background, border and padding of the card, for example in a pop-up.',
     bar_height:
       'Also sets the slider shape. 2–8 px: thin slider with a round handle (3× the thickness). 20–80 px: wide slider ' +
       'with a handle at half the height. Empty: wide, from the theme (otherwise 42 px). The thin slider in HA is 4 px.',
@@ -641,7 +645,8 @@ const THEME_COLORS = new Set([
 // barvy, které používá sám slider; nabízejí se v editoru vedle standardních barev HA
 const SLIDER_FILL = 'var(--control-slider-color, var(--state-icon-color, #44739e))';
 
-const CARD_BACKGROUND = 'var(--ha-card-background, var(--card-background-color, #fff))';
+// --rsc-surface nastavuje jen karta bez pozadí
+const CARD_BACKGROUND = 'var(--rsc-surface, var(--ha-card-background, var(--card-background-color, #fff)))';
 const tint = (c) =>
   `color-mix(in srgb, ${c} calc(var(--control-slider-background-opacity, .2) * 100%), ${CARD_BACKGROUND})`;
 
@@ -737,6 +742,7 @@ const CARD_KEYS = [
   'show_icon',
   'show_name',
   'theme',
+  'no_background',
   'height',
   'min_height',
   'max_height',
@@ -857,14 +863,19 @@ const paint = (card) => {
     'var(--state-unavailable-color, var(--disabled-color))';
   const cur = down || ownColor(value(c.current_color)) || SLIDER_FILL;
   const tgt = down || ownColor(value(c.target_color)) || cur;
+  const graphFrom = value(c.graph.color_from) || GRAPH_DEFAULTS.color_from;
+  // bez pozadí graf u posuvníku zprůhlední místo přechodu do barvy karty
+  const fades = graphFrom === 'card-background' && card.cardNode.classList.contains('no-background');
+  const graphTo = color(value(c.graph.color_to) || GRAPH_DEFAULTS.color_to);
   Object.entries({
     '--rsc-line': color(value(c.line_color)) || SLIDER_COLORS.expected,
     '--rsc-current': cur,
     '--rsc-start': cur,
     '--rsc-target': tgt,
     '--rsc-thumb': tgt,
-    '--rsc-graph-from': color(value(c.graph.color_from) || GRAPH_DEFAULTS.color_from),
-    '--rsc-graph-to': color(value(c.graph.color_to) || GRAPH_DEFAULTS.color_to),
+    '--rsc-graph-from': fades ? graphTo : color(graphFrom),
+    '--rsc-graph-from-opacity': fades ? 0 : 1,
+    '--rsc-graph-to': graphTo,
     '--rsc-history-opacity': `${100 - percent(c.graph.history_transparency, GRAPH_DEFAULTS.history_transparency)}%`,
     // bez grafu zůstává pozadí popisků plné
     '--rsc-label-opacity': `${c.graph.intensity ? 100 - percent(c.graph.label_transparency, GRAPH_DEFAULTS.label_transparency) : 100}%`,
@@ -1322,12 +1333,31 @@ class Drawing {
   }
 
   /** Vrstvy odspodu: plochy grafu, obrysy čar, spojnice grafu, čáry popisků; popisky a úchyty jsou nad tím vším. */
-  build(stage) {
+  build(stage, bare) {
     const svg = stage.appendChild(document.createElementNS(SVG, 'svg'));
-    for (const layer of ['fills', 'halo', 'curves', 'lines']) {
-      this[layer] = svg.appendChild(document.createElementNS(SVG, 'g'));
-      this[layer].setAttribute('class', layer);
-    }
+    const group = (name, parent) => {
+      const g = parent.appendChild(document.createElementNS(SVG, 'g'));
+      g.setAttribute('class', name);
+      return g;
+    };
+    // bez pozadí není barva, kterou by se graf pod čarami a popisky překryl, proto se z něj jejich místo vyřízne
+    const cut = (name, target) => {
+      const mask = svg.appendChild(document.createElementNS(SVG, 'mask'));
+      mask.id = `cut-${name}`;
+      Object.entries({ maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: '100%', height: '100%' }).forEach(([k, v]) =>
+        mask.setAttribute(k, v),
+      );
+      mask.innerHTML = '<rect width="100%" height="100%" fill="#fff"/>';
+      target?.setAttribute('mask', `url(#${mask.id})`);
+      return group(name, mask);
+    };
+    const graph = bare ? group('graph', svg) : svg;
+    this.fills = group('fills', graph);
+    this.halo = bare ? cut('halo', this.fills) : group('halo', graph);
+    this.curves = group('curves', graph);
+    this.lines = group('lines', svg);
+    this.under = bare ? cut('under', graph) : null;
+    this.underPast = bare ? cut('past-under') : null; // místo pod popisky z historie ve zvýrazněném sloupci
     this.drawnGraph = '';
   }
 
@@ -1427,11 +1457,22 @@ class Drawing {
       b.node.style.maxWidth = b.cutWidth ? `${b.cutWidth}px` : '';
     });
     blocks.forEach((b) => this.readRows(b));
-    this.side(ctx, plan.above, -1, barTop, into);
-    this.side(ctx, plan.below, 1, barTop + ctx.barHeight, into);
+    const rows = [
+      ...this.side(ctx, plan.above, -1, barTop, into),
+      ...this.side(ctx, plan.below, 1, barTop + ctx.barHeight, into),
+    ];
+    const under = into === this.lines ? this.under : this.underPast;
+    if (under) {
+      under.innerHTML = rows
+        .map(
+          ({ left, right, top, bottom }) =>
+            `<rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" rx="4"/>`,
+        )
+        .join('');
+    }
   }
 
-  /** Popisky a čáry jedné strany; dir = směr od posuvníku (-1 nahoru, 1 dolů), zero = hrana posuvníku na této straně. */
+  /** Popisky a čáry jedné strany; dir = směr od posuvníku (-1 nahoru, 1 dolů), zero = hrana posuvníku na této straně; vrátí polohu řádků popisků. */
   side(ctx, { lanes, laneSizes, offset, stemEnd }, dir, zero, into) {
     // kam nejblíž k posuvníku smí svislice v místě x, která začíná ve výšce y
     const stemLimit = (x, y) => zero + dir * stemEnd(x, dir * (y - zero));
@@ -1474,6 +1515,7 @@ class Drawing {
       placed.push(...rows, ...lines);
       edge += dir * (height + ctx.layerGap);
     });
+    return placed.filter((o) => !o.line);
   }
 
   /** Umístí popisek středem do výšky y; vrátí polohu jeho řádků. */
@@ -3631,7 +3673,8 @@ class HistoryPopup {
           ? `<line class="mark" x1="${x}" x2="${x}" y1="${zero}" y2="${tip}"/><circle class="mark" cx="${x}" cy="${tip}" r="5"/>`
           : `<rect class="mark" x="${column.left - 1}" width="${column.right - column.left + 2}" y="${Math.min(zero, tip)}" height="${Math.abs(tip - zero)}" rx="2"/>`;
       });
-    svg.insertAdjacentHTML('beforeend', marks.join(''));
+    const mask = this.card.drawing.underPast ? ' mask="url(#cut-past-under)"' : '';
+    svg.insertAdjacentHTML('beforeend', `<g${mask}>${marks.join('')}</g>`);
     // na ose hodnoty je podstatná hodnota, a tu ukazuje popisek
     when.hidden = this.card.graphMode.axis !== 'time';
     if (when.hidden) return;
@@ -4228,6 +4271,22 @@ ha-card {
   box-sizing: border-box;
   overflow: hidden;
 }
+/* bez pozadí: obsah lícuje s okolím, místo kolem něj nechává to, v čem karta je */
+.no-background {
+  --rsc-surface: transparent;
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+}
+.no-background > .card-header {
+  padding-top: 0;
+  padding-inline: 0;
+}
+.no-background > .card-content {
+  padding: 0;
+}
 /* pevná výška: nejdřív se zkracují a mizí názvy a popisky, potom hodnoty a nakonec další řádky;
    wide = popisek intervalu rozšířený do volného místa, named = i s názvy */
 .stage.fit1 .block:not(.wide) .name,
@@ -4266,6 +4325,7 @@ line {
 }
 .from {
   stop-color: var(--rsc-graph-from);
+  stop-opacity: var(--rsc-graph-from-opacity);
 }
 .to {
   stop-color: var(--rsc-graph-to);
@@ -4281,7 +4341,14 @@ line {
 }
 .halo line,
 .halo path {
-  stroke: var(--ha-card-background, var(--card-background-color, #fff));
+  stroke: ${CARD_BACKGROUND};
+}
+/* bez pozadí se obrysy a místo pod popisky z grafu vyříznou maskou */
+mask .halo > * {
+  stroke: #000;
+}
+.under rect {
+  opacity: var(--rsc-label-opacity);
 }
 .halo line {
   stroke-width: 3;
@@ -4333,7 +4400,7 @@ line {
   background: color-mix(
     in srgb,
     var(--rsc-target) calc(var(--control-slider-background-opacity, 0.2) * 100%),
-    var(--ha-card-background, var(--card-background-color, #fff))
+    ${CARD_BACKGROUND}
   );
 }
 .block {
@@ -4348,7 +4415,7 @@ line {
   flex-direction: column;
   align-items: center;
   font-size: var(--rsc-font, var(--ha-font-size-m, 14px));
-  --rsc-bg-text: var(--ha-card-background, var(--card-background-color, #fff));
+  --rsc-bg-text: ${CARD_BACKGROUND};
   text-shadow:
     1px 0 var(--rsc-bg-text),
     -1px 0 var(--rsc-bg-text),
@@ -4484,7 +4551,7 @@ state-badge.icon {
   opacity: 0;
 }
 .past line {
-  stroke: color-mix(in srgb, var(--rsc-current) 55%, var(--ha-card-background, var(--card-background-color, #fff)));
+  stroke: color-mix(in srgb, var(--rsc-current) 55%, ${CARD_BACKGROUND});
 }
 .past .mark {
   fill: var(--rsc-graph-to);
@@ -4495,7 +4562,7 @@ state-badge.icon {
   stroke-width: 2;
 }
 .past circle.mark {
-  stroke: var(--ha-card-background, var(--card-background-color, #fff));
+  stroke: ${CARD_BACKGROUND};
   stroke-width: 2;
 }
 .when {
@@ -4719,6 +4786,8 @@ class IntervalSliderCard extends HTMLElement {
     this.cardNode = el('ha-card', '', host);
     this.handles.thinHeight = applyShape(this.cardNode, this.config);
     // nadpis a odsazení obsahu styluje ha-card
+    const bare = flag(this.config.no_background, undefined, false);
+    this.cardNode.classList.toggle('no-background', bare);
     if (title) el('h1', 'card-header', this.cardNode).textContent = title;
     const content = el('div', 'card-content', this.cardNode);
 
@@ -4729,7 +4798,7 @@ class IntervalSliderCard extends HTMLElement {
     this.resizeObserver?.disconnect();
     this.stage = el('div', `stage ${this.handles.thinHeight ? 'thin' : 'wide'}`, content);
     this.labels.reset();
-    this.drawing.build(this.stage);
+    this.drawing.build(this.stage, bare);
     const past = !!graph.intensity && flag(graph.history_popup, undefined, false);
     this.popup.hits = past ? { above: el('div', 'hit', this.stage), below: el('div', 'hit', this.stage) } : {};
     this.handles.build(this.stage, shield);
@@ -4851,7 +4920,9 @@ const heightHelp = (c, mode, t, section) => {
     if (thickness >= 20 && thickness <= 80) bar = thickness;
     else if (thickness >= 2 && thickness <= 8) bar = Math.max(16, 3 * thickness);
     const gap = Number(c.layer_gap ?? CARD_DEFAULTS.layer_gap);
-    const room = limit - 32 - (c.title ? 49 : 0) - bar - 2 * GAP;
+    const bare = flag(c.no_background, undefined, false);
+    const around = (bare ? 0 : 32) + (c.title ? (bare ? 45 : 49) : 0); // odsazení a nadpis
+    const room = limit - around - bar - 2 * GAP;
     // kolik jednořádkových vrstev se vejde
     list.push(t.height_layers(Math.max(0, Math.floor((room + gap) / (GRAPH.LAYER + gap)))));
   }
@@ -5207,6 +5278,7 @@ const makeSchema = (config, t, states, { graphSize, heightLocked }) => {
     },
     group('look_group', t.groups.look, [
       sel('theme', { theme: {} }),
+      sel('no_background', BOOL),
       { ...sel('show_icon', BOOL), label: t.card_labels.show_icon, help: t.card_help },
       { ...sel('icon_color', colors), label: t.card_labels.icon_color },
       only(!config.icon_color, sel('state_color', BOOL)),
@@ -5734,7 +5806,7 @@ class ListSelector extends WrappedSelector {
   }
 }
 
-const VERSION = '1.15.2';
+const VERSION = '1.16.0';
 
 if (!customElements.get('interval-slider-card')) {
   console.info(`interval-slider-card v${VERSION}`);
