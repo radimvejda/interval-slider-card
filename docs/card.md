@@ -42,8 +42,9 @@ do not apply to `current_color` and `target_color`.
 ## Height
 
 Without a height the card is as high as its content. With `height` or `max_height` the graph gets lower first, then names and
-values are shortened, and in the end the widest intervals are hidden. The value or label of an interval is shortened only when
-it is wider than the interval.
+values are shortened, and in the end the widest intervals are hidden. When the intervals
+are placed, each of their labels gets as wide as the free space around it allows, also with the name of the entity, no matter how
+much the other labels are shortened.
 
 ### Height in sections
 

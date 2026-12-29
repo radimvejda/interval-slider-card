@@ -40,12 +40,12 @@ export const blockBuilders = (card, shield) => {
     return { cfg, value, icon, iconColor, byState, name };
   };
 
-  const block = (kind, caption, values, fontSize, parent = card.stage) => {
-    const node = shield(el('div', `block ${kind}`, parent));
+  const block = (caption, values, fontSize, parent = card.stage) => {
+    const node = shield(el('div', 'block', parent));
     if (fontSize) node.style.fontSize = cssSize(fontSize);
     const captionNode = caption && el('div', 'caption', node);
     const rows = values.map((cfg) => makeRow(cfg, node, parent));
-    return { kind, node, rows, caption, captionNode };
+    return { node, rows, caption, captionNode };
   };
 
   const pointBlock = (key, parent) => {
@@ -64,21 +64,23 @@ export const blockBuilders = (card, shield) => {
     const rows = [...(main ? [{ ...primary, primary: key, ...(inline && { name: label }) }] : []), ...entities];
     return {
       key,
+      kind: 'point',
       lineColor: lc,
       position: pickPos(position, 'auto'),
       defaultSide: 'below',
       show: rows.length > 0,
-      ...block('point', inline ? '' : label, rows, fontSize, parent),
+      ...block(inline ? '' : label, rows, fontSize, parent),
     };
   };
   const spanBlock = (i, parent) => ({
     from: i.from,
     to: i.to,
+    kind: 'span',
     lineColor: i.line_color,
     position: pickPos(i.position, 'auto'),
     defaultSide: 'above',
     layer: layerOf(i.layer),
-    ...block('span', i.label, i.entities, i.block_font_size, parent),
+    ...block(i.label, i.entities, i.block_font_size, parent),
   });
 
   return { pointBlock, spanBlock };

@@ -78,13 +78,13 @@ test('popisky se nepřekrývají a zůstanou v kartě, ani když je úzká', asy
   }
 });
 
-test('při malé výšce se popisek intervalu zkrátí jen na šířku intervalu', async () => {
+test('při malé výšce je každý popisek intervalu tak široký, jak se vejde, bez ohledu na ostatní', async () => {
   const energy = '1234567890 kWh';
   const shortened = async (width) => {
     // na tuto výšku se musí skrýt i druhý řádek, hodnoty jsou proto zkrácené nejvíc, jak to jde
     const [first, second] = CHARGING.intervals;
     const intervals = [{ ...first, entities: ['sensor.energy', 'sensor.power'] }, second];
-    await show({ ...CHARGING, intervals, height: 140 }, width);
+    await show({ ...CHARGING, intervals, height: 155 }, width);
     await page.evaluate(async () => {
       window.card.hass = window.makeHass({ 'sensor.energy': 1234567890 });
       await window.settle();
@@ -100,7 +100,17 @@ test('při malé výšce se popisek intervalu zkrátí jen na šířku intervalu
     );
   };
   assert.deepEqual(await shortened(600), { [energy]: false, 'Full charge': false });
-  assert.equal((await shortened(300))[energy], true);
+  assert.deepEqual(await shortened(340), { [energy]: true, 'Full charge': false });
+});
+
+test('při malé výšce zůstane název entity tam, kde je na něj místo', async () => {
+  const intervals = [
+    { from: 'start', to: 'current', entities: [{ entity: 'sensor.energy', name: 'Energy' }, 'sensor.power'] },
+    { from: 'min', to: 'max', entities: [{ entity: 'sensor.power', name: 'Power of the charger' }] },
+  ];
+  await show({ ...CHARGING, intervals, height: 155 }, 340);
+  const texts = (await labels()).map((b) => b.text);
+  assert.ok(texts.includes('20 kWh') && texts.includes('Power of the charger 7 kW'), `${texts}`);
 });
 
 test('změna stavu se projeví', async () => {

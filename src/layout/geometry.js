@@ -22,7 +22,6 @@ import { clamp } from '../utils.js';
 
 export const GAP = 16; // mezera mezi sliderem a prvním patrem
 export const TEXT_GAP = 4; // mezera mezi popiskem intervalu a sousedním textem
-export const SPAN_GAP = 8; // o kolik musí být popisek užší než interval, aby se vešel mezi jeho svislice
 export const STEM = 5; // mezera mezi sliderem a svislicí
 
 /** Dva obdélníky se překrývají. */

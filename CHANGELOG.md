@@ -6,6 +6,15 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.15.2
+
+### Changed
+
+- Card with a limited height: when the intervals are placed, each of their labels gets as wide as the free space around it allows,
+  no matter how much the other labels are shortened. Names of entities stay where there is room for them, and a label that does
+  not fit in a narrow interval is placed above its line when the layer is high enough. The height of the card and the placement of
+  the intervals do not change.
+
 ## 1.15.1
 
 ### Fixed

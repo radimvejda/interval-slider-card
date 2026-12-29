@@ -51,7 +51,9 @@ To try a change in Home Assistant, copy `interval-slider-card.js` to `/config/ww
 4. `labels.update` measures all labels at once and passes their sizes to `layout/search.js`. It tries the sides of the labels
    and several ways of placing them, and selects the one with the lowest cost. The result is kept until a size or a position
    changes.
-5. `drawing` and `handles` apply the result.
+5. When labels are shortened because of the card height, `layout/widen.js` widens each label of an interval to the free space
+   around it. The arrangement does not change.
+6. `drawing` and `handles` apply the result.
 
 While a handle is moved, the last arrangement is kept as long as the labels fit, so a move does not search again.
 

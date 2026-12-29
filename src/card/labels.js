@@ -1,9 +1,13 @@
 import { previews } from './previews.js';
 import { heightOf } from '../config/height.js';
 import { GRAPH } from '../graph/columns.js';
-import { SPAN_GAP, hasContent, makeCtx, placeBlock } from '../layout/geometry.js';
+import { hasContent, makeCtx, placeBlock } from '../layout/geometry.js';
 import { findLayout } from '../layout/search.js';
+import { widen } from '../layout/widen.js';
 import { asText, setText } from '../utils.js';
+
+const ROW_GAP = 4; // mezera mezi částmi řádku
+const NAME_LEAST = 36; // užší zkrácený název se raději skryje
 
 /** Popisky karty: jejich obsah, rozměry a výběr rozložení, které se vejde do výšky karty. */
 export class Labels {
@@ -24,6 +28,7 @@ export class Labels {
   fill(b, format = (cfg) => this.card.format.row(cfg), stateOf = (id) => this.card.hass.states[id]) {
     b.node.style.display = '';
     b.node.style.maxWidth = '';
+    b.node.classList.remove('wide', 'named');
     b.cutWidth = 0;
     b.rows.forEach((r) => {
       setText(r.value, format(r.cfg));
@@ -39,13 +44,6 @@ export class Labels {
         r.icon.stateObj = stateOf(r.cfg.entity);
       }
     });
-  }
-
-  /** Šířka, na kterou se smí zkrátit popisek intervalu: místo mezi jeho svislicemi, v úzkém intervalu nejmenší čitelná šířka. */
-  setRoom(b) {
-    let least = 36;
-    if (b.rows.length) least = b.rows.some((r) => r.icon) ? 80 : 60;
-    b.node.style.setProperty('--rsc-room', `${Math.max(least, Math.floor(b.x2 - b.x1 - SPAN_GAP))}px`);
   }
 
   /** Změří vyplněné bloky; čtou se najednou, aby prohlížeč nepřepočítával stránku po každém z nich. */
@@ -73,7 +71,6 @@ export class Labels {
         i.x1 = Math.min(ctx.toX(a), ctx.toX(b));
         i.x2 = Math.max(ctx.toX(a), ctx.toX(b));
         i.anchor = (i.x1 + i.x2) / 2;
-        this.setRoom(i);
         return true;
       })
       .sort((a, b) => a.x2 - a.x1 - (b.x2 - b.x1));
@@ -99,7 +96,7 @@ export class Labels {
     this.measure([...intervals, ...points]);
     [...intervals, ...points].forEach((b) => placeBlock(ctx, b));
     intervals.forEach((i) => {
-      i.fits = i.width + SPAN_GAP <= i.x2 - i.x1;
+      i.fits = i.width + 8 <= i.x2 - i.x1;
     });
     return { intervals, points };
   }
@@ -108,7 +105,10 @@ export class Labels {
   arrange(width, drop, graph, limits, cache = this.cache, keep = false) {
     // výška popisků intervalů se měří u všech (i skrytých), ať vzdálenosti čar nezávisí na tom, co je právě vidět
     const filled = this.card.intervals.filter(hasContent);
-    filled.forEach(({ node }) => Object.assign(node.style, { display: '', maxWidth: '' }));
+    filled.forEach(({ node }) => {
+      Object.assign(node.style, { display: '', maxWidth: '' });
+      node.classList.remove('wide', 'named');
+    });
     const labelHalf = Math.max(10, ...filled.map(({ node }) => node.offsetHeight / 2));
     const ctx = makeCtx(
       width,
@@ -157,6 +157,31 @@ export class Labels {
       b.node.style.display = 'none';
     });
     return { ctx, plan, total, lost, height: plan.above.extent + ctx.barHeight + plan.below.extent };
+  }
+
+  /** Popisky intervalů zkrácené kvůli výšce karty rozšíří v hotovém rozložení tak, jak to dovolí místo kolem každého z nich. */
+  widen(ctx, plan) {
+    if (!this.fitLevel) return;
+    const spans = [plan.above, plan.below].flatMap(({ lanes }) => lanes.flat()).filter((b) => b.kind === 'span');
+    spans.forEach(({ node }) => node.classList.add('wide', 'named'));
+    const wishes = spans.map((b) => {
+      const full = b.node.offsetWidth;
+      const rows = b.rows
+        .filter((r) => r.name?.offsetWidth)
+        .map((r) => ({ name: r.name.offsetWidth + ROW_GAP, row: r.value.parentNode.offsetWidth }));
+      const without = (least) => Math.max(0, ...rows.map(({ name, row }) => row - name + Math.min(name, least)));
+      const others = b.rows.filter((r) => !r.name?.offsetWidth).map((r) => r.value.parentNode.offsetWidth);
+      const caption = b.captionNode?.offsetWidth || 0;
+      const bare = rows.length ? Math.max(caption, without(0), ...others) : full;
+      // názvy se vrátí, jen když kvůli nim popisek není vyšší
+      const named = b.node.offsetHeight > b.height ? Infinity : without(NAME_LEAST + ROW_GAP);
+      return { b, full, named, bare };
+    });
+    const widened = widen(ctx, plan, wishes);
+    spans.forEach((b) => {
+      b.node.classList.toggle('wide', widened.has(b));
+      b.node.classList.toggle('named', !!widened.get(b));
+    });
   }
 
   /** Výška všeho v kartě nad plochou slideru a pod ní (okraje, nadpis, upozornění). */
@@ -279,6 +304,7 @@ export class Labels {
     const { drawing, handles, popup } = this.card;
     this.width = width;
     this.graphSize = size;
+    this.widen(result.ctx, result.plan);
     drawing.graph(result.ctx, result.plan, graph, size);
     drawing.labels(result.ctx, result.plan);
     handles.draw(result.ctx, result.plan);
