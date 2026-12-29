@@ -16,6 +16,7 @@ between them. Everything can be set in the visual editor; the pages below also g
 | [Templates](templates.md) | Where templates work and what they return |
 | [Examples](examples.md) | Complete cards to copy |
 | [Troubleshooting](troubleshooting.md) | Messages of the card and what to do |
+| [Development](development.md) | Source code, build and release |
 
 ## First card
 

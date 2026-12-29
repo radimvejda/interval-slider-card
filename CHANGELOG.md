@@ -6,11 +6,20 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.14.1
+
+### Changed
+
+- The source code is divided into files in `src`, and `interval-slider-card.js` is built from them. Nothing changes in how the
+  card looks, works or is installed.
+- Releases are made by the *Prepare release* workflow on GitHub: it tests and builds the card and publishes the release with
+  its description. See `docs/development.md`.
+
 ## 1.14.0
 
 ### Added
 
-- Documentation of the card in [`docs`](docs/README.md), with pictures, examples and troubleshooting. The `?` in the title of
+- Documentation of the card in `docs`, with pictures, examples and troubleshooting. The `?` in the title of
   the card editor opens it.
 
 ### Fixed

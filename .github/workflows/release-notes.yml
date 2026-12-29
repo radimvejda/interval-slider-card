@@ -1,9 +1,7 @@
 name: Release notes
 
-# Fills in the empty description of a published release from CHANGELOG.md: the section of its version and of all
-# older versions not released yet. A full release lists everything since the last full release, a pre-release
-# everything since the last release of any kind. A pre-release tag such as v1.2.1-beta.1 uses the section of 1.2.1,
-# and the next beta of 1.2.1 uses only that section again. A description written by hand is kept.
+# Fills in the empty description of a release published by hand, see .github/scripts/release-notes.sh. A description
+# written by hand is kept. Releases made by the Prepare release workflow have their description already.
 
 on:
   release:
@@ -24,38 +22,5 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
-          version="${TAG#v}"
-          version="${version%%-*}"
-          if [[ "$PRERELEASE" == true || "$TAG" == *-* ]]; then
-            counted='.draft or .tag_name == env.TAG | not'
-          else
-            counted='.draft or .prerelease or (.tag_name | contains("-")) or .tag_name == env.TAG | not'
-          fi
-          released=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq "[.[] | select($counted) | .tag_name | ltrimstr(\"v\") | split(\"-\")[0]] | join(\" \")")
-          # Wrapped lines are joined, because release notes show every line break.
-          if ! awk -v version="$version" -v released="$released" '
-            BEGIN { count = split(released, tags, " "); for (i = 1; i <= count; i++) last[tags[i]] = 1 }
-            function flush() { if (text != "") print text; text = "" }
-            /^## / {
-              flush()
-              if ($2 == version) found = 1
-              else if (found && ($2 in last || version in last)) exit
-              current = ($2 == version)
-              if (found) print
-              next
-            }
-            !found { next }
-            current && /[^ ]/ { filled = 1 }
-            /^ *```/ { flush(); print; code = !code; next }
-            code { print; next }
-            /^ *$/ { flush(); print ""; next }
-            /^ *([-*+] |[>|#]|[0-9]+\. )/ { flush(); text = $0; next }
-            text != "" { sub(/^ +/, ""); text = text " " $0; next }
-            { text = $0 }
-            END { flush(); exit !filled }
-          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"; then
-            echo "::error file=CHANGELOG.md::No changes found for version $version (tag $TAG)."
-            exit 1
-          fi
+          .github/scripts/release-notes.sh "$TAG" "$PRERELEASE" > "$RUNNER_TEMP/notes.md"
           gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

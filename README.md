@@ -51,6 +51,7 @@ The visual editor offers all options. A full example is in [`example.yaml`](exam
 - [Progress graph](docs/graph.md) and [values from history](docs/history.md)
 - [Templates](docs/templates.md)
 - [Examples](docs/examples.md) and [troubleshooting](docs/troubleshooting.md)
+- [Development](docs/development.md)
 
 ## Changes
 
