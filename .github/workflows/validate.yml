@@ -13,5 +13,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: plugin
-          # remove once the README contains a screenshot
-          ignore: images

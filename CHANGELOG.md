@@ -6,6 +6,18 @@ versions since the last full release, those of a pre-release the sections since 
 
 ## Unreleased
 
+## 1.14.0
+
+### Added
+
+- Documentation of the card in [`docs`](docs/README.md), with pictures, examples and troubleshooting. The `?` in the title of
+  the card editor opens it.
+
+### Fixed
+
+- Values from history: labels of the present that the shown values cover are hidden again. Since 1.12.1 both were visible over
+  each other.
+
 ## 1.13.1
 
 ### Changed

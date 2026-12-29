@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 const KEYS = ['min', 'start', 'current', 'target', 'max'];
-const VERSION = '1.13.1';
+const VERSION = '1.14.0';
 // úchyt bodu potřebuje nastavený konec rozsahu na své straně, jinak se vypne
 const HANDLE_BOUND = { start: 'min', target: 'max' };
 // entity, které umí úchyt ovládat: služba, její parametr a atribut s hodnotou (jinak je hodnota ve stavu)
@@ -2932,9 +2932,10 @@ class IntervalSliderCard extends HTMLElement {
 
     // dnešní verze zobrazených popisků zmizí, a s nimi i ty, které by zpod historických jen vykukovaly
     const replaced = new Set(done.map((b) => b.live));
+    const boxOf = (b) => ({ left: b.node.offsetLeft, w: b.node.offsetWidth, top: b.top, h: b.h });
     placed.forEach((b) => {
-      const box = { left: b.node.offsetLeft, w: b.node.offsetWidth, top: b.top, h: b.h };
-      b.node.classList.toggle('gone', replaced.has(b) || done.some((o) => overlaps(o, box)));
+      const box = boxOf(b);
+      b.node.classList.toggle('gone', replaced.has(b) || done.some((o) => overlaps(boxOf(o), box)));
     });
     [...this._lines.children, ...this._halo.children].forEach((l) => l.classList.toggle('gone', replaced.has(l.owner)));
 
@@ -3802,5 +3803,7 @@ if (!customElements.get('interval-slider-card')) {
     // výběr karet ji čte až při otevření; jazyk stránky nastavuje HA
     get description() { return stringsFor(document.documentElement.lang).description; },
     preview: true,
+    // odkaz „?“ v okně editoru karty
+    documentationURL: 'https://github.com/radimvejda/interval-slider-card/blob/main/docs/README.md',
   });
 }
