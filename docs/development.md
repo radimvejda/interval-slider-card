@@ -63,10 +63,24 @@ While a handle is moved, the last arrangement is kept as long as the labels fit,
 2. Add the field in `editor/schema.js` and its texts in both files in `strings/`.
 3. Describe it in these pages and in `example.yaml`, and add it to `CHANGELOG.md`.
 
+## Supported Home Assistant
+
+The lowest supported version is in `hacs.json` and in the [README](../README.md#requirements). When a change needs a newer one, raise
+it in both and record it in `CHANGELOG.md`. What the card needs from Home Assistant now:
+
+| Since | What | Where it is used |
+|---|---|---|
+| 2026.8 | Conditions `visible` in forms | The editor hides options that have no effect. Older versions show them all |
+| 2026.4 | `extra_options` of the color selector | Colors of the slider in the editor. This sets the lowest version |
+| 2025.7 | `fields` and `multiple` of the object selector | Lists of intervals and entities in the editor |
+| 2025.6 | `as_function` in templates | Templates in values from history |
+
 ## Release
 
 1. Change the version in `src/version.js` and move the changes in `CHANGELOG.md` under it.
-2. On GitHub open **Actions → Prepare release → Run workflow**, select the branch and the release type, and run it.
+2. For a full release, begin the section of the version with `### Since the last full release`: a short summary of the changes since
+   that release, and what has to be updated in the configuration. Pre-releases leave it out.
+3. On GitHub open **Actions → Prepare release → Run workflow**, select the branch and the release type, and run it.
 
 | Type | Branch | Tag |
 |---|---|---|
@@ -75,6 +89,7 @@ While a handle is moved, the last arrangement is kept as long as the labels fit,
 
 The workflow checks that the version is described in `CHANGELOG.md` and not released yet, tests and builds the card, commits the
 built file to the branch and publishes the release of that commit. The description lists the changes of all versions since the
-last release, for a full release since the last full one. When a check fails, nothing is committed or published.
+last release. For a full release it begins with the summary, and the changes of all versions since the last full release are
+collapsed below it. When a check fails, nothing is committed or published.
 
 Do not create releases by hand: the built file could be older than the source code.

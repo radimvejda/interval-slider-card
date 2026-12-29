@@ -34,7 +34,7 @@ replace the present ones and the rest of the card is dimmed. With the time axis,
 
 ## Templates in history
 
-Templates in the values are calculated by Home Assistant (2025.6 or newer) with the states, attributes and time of that
+Templates in the values are calculated by Home Assistant with the states, attributes and time of that
 moment, together with any formatting and calculations. A template that cannot be calculated this way shows `–` rather than
 a wrong value. Names, icons and colors from templates stay as they are now.
 
