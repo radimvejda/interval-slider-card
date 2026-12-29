@@ -49,7 +49,7 @@ graph:
 | `max_layers` | free space | Height of the highest bar as the real height of this many label layers on the side of the graph. Missing layers count as single-line ones. With both limits set, the lower one applies |
 | `history_popup` | false | Pointing at the graph shows the [values from history](history.md) |
 | `history_intervals` | false | With `history_popup`: also the intervals that begin or end at `current` |
-| `history_transparency` | 70 | Transparency of the rest of the card in % while the values from history are shown, 0 is fully visible |
+| `history_transparency` | 85 | Transparency of the rest of the card in % while the values from history are shown, 0 is fully visible |
 
 ## How it works
 

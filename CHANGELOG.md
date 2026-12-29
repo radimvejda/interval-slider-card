@@ -1,10 +1,79 @@
 # Changelog
 
 All notable changes to this card. Every change is added under **Unreleased** as part of the same work and moves
-under a version number when that version is prepared. The release notes of a full release are the sections of all
-versions since the last full release, those of a pre-release the sections since the last release of any kind.
+under a version number when that version is prepared. The release notes of a full release begin with the summary in the section
+**Since the last full release** of its version, followed by the collapsed sections of all versions since that release. Those of
+a pre-release are the sections since the last release of any kind, without the summary.
 
 ## Unreleased
+
+## 1.15.2
+
+### Since the last full release
+
+The main changes since 1.3.0:
+
+- **Progress graph** between `start` and `current`: bars or a line with the history of an entity, along the slider value or
+  along the time.
+- **Values from history**: point at the graph or tap it to see what the values of the card were at that moment, including
+  templates.
+- **Card height**: fixed, minimum or maximum, or rows in dashboards with sections. Labels are shortened to fit, and an interval can
+  be kept in a chosen layer.
+- **Handles** also for `valve`, `humidifier` and `water_heater`. The range can be taken from the entity with `use_entity_range`.
+- **Look and actions like in the built-in cards**: values with the precision and unit of the entity, the standard card header
+  and slider thickness, the same behavior of actions, more theme colors and `icon_color`.
+- **Visual editor** divided into sections. It hides options that have no effect (Home Assistant 2026.8 or newer).
+- **Documentation** with pictures and examples, opened by the `?` in the card editor.
+
+**Update your configuration**
+
+- Home Assistant 2026.4 or newer is required.
+- The option `unit` of the card, points and listed entities was removed: the unit comes from the entity. For another unit use a
+  template in `value`, for example `value: "{{ states('sensor.energy') }} kWh"`.
+- The option `keep_height` was removed. Use `min_height` with a height in px.
+
+### Changed
+
+- The lowest supported version of Home Assistant is 2026.4, and HACS does not install the card in older ones. It is the
+  first version whose color picker in the visual editor offers the colors of the slider, such as `Expected`.
+- Card with a limited height: when the intervals are placed, each of their labels gets as wide as the free space around it allows,
+  no matter how much the other labels are shortened. Names of entities stay where there is room for them, and a label that does
+  not fit in a narrow interval is placed above its line when the layer is high enough. The height of the card and the placement of
+  the intervals do not change.
+
+### Repository
+
+- The release notes of a full release begin with a summary of the changes since the last full release. The changes of the
+  versions are collapsed below it.
+
+## 1.15.1
+
+### Fixed
+
+- Card with a limited height: the value or label of an interval is shortened only when it is wider than the interval. Before, all
+  long values were shortened to the same small width, even with free space around them.
+
+## 1.15.0
+
+### Changed
+
+- Values from history with the time axis: the slider shows the one moment the labels belong to, instead of the time range of the
+  bar. It is as precise as the bars of the graph: with seconds, with minutes, or only the date. All bars of a graph use the
+  same format, and the date follows the date format of the Home Assistant profile.
+- Values from history with the value axis: no time is shown.
+
+## 1.14.3
+
+### Changed
+
+- The default `history_transparency` is 85 % instead of 70 %. A value set in the configuration still applies.
+
+## 1.14.2
+
+### Fixed
+
+- Editor: the button that removes an added action is centered on the action field. It was too low in Home Assistant versions
+  that show the label inside the field.
 
 ## 1.14.1
 

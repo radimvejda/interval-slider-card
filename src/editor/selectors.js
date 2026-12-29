@@ -54,6 +54,15 @@ rendered(WrappedSelector, ['hass', 'selector', 'value', 'label', 'helper', 'requ
  */
 const ICON_REMOVE = 'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z';
 
+/** První prvek daného typu uvnitř prvku HA, i ve vnořených shadow DOM. */
+const findInside = (root, tag) => {
+  for (const node of root?.querySelectorAll('*') || []) {
+    const found = node.localName === tag ? node : findInside(node.shadowRoot, tag);
+    if (found) return found;
+  }
+  return null;
+};
+
 export class OptionalActions extends HTMLElement {
   _render() {
     if (!this._schema) return;
@@ -105,8 +114,14 @@ export class OptionalActions extends HTMLElement {
     form.style.flex = '1';
     const remove = el('ha-icon-button', '', node);
     remove.path = ICON_REMOVE;
-    // v úrovni výběru akce, pod řádkem s jeho popiskem
-    remove.style.cssText = 'align-self:flex-start;margin-top:calc(1lh + var(--ha-space-1,4px))';
+    remove.style.alignSelf = 'flex-start';
+    // koš je na středu výběru akce: popisek je podle verze HA v něm nebo nad ním, další pole akce jsou pod ním
+    new ResizeObserver(() => {
+      const select = findInside(form.shadowRoot, 'ha-select')?.getBoundingClientRect();
+      if (!select?.height) return;
+      const top = select.top - node.getBoundingClientRect().top;
+      remove.style.marginTop = `${top + (select.height - remove.offsetHeight) / 2}px`;
+    }).observe(form);
     const change = (value) =>
       this.dispatchEvent(
         new CustomEvent('value-changed', { detail: { value: { [name]: value } }, bubbles: true, composed: true }),

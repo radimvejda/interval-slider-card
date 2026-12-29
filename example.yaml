@@ -34,7 +34,7 @@ graph:
   # bar_gap: 2                 # px
   history_popup: true          # pointing at the graph or tapping it shows the current value and its entities at that time
   history_intervals: true      # also the intervals that begin or end at current
-  # history_transparency: 70   # transparency of the rest of the card in % while the history is shown
+  # history_transparency: 85   # transparency of the rest of the card in % while the history is shown
   # max_height: 60             # px; or max_layers: 2 = height of two label layers; empty = free space
 
 # Points: min and max are optional. When missing, the range begins at start and ends at target.

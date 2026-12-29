@@ -5,6 +5,10 @@ import { isPast, pastEntity, pastTemplate, renderOnce, templateIds } from '../hi
 import { hasContent, overlaps } from '../layout/geometry.js';
 import { VARIANTS, findLayout } from '../layout/search.js';
 import { SVG, asText, clamp, el, flag, isNum, isTemplate } from '../utils.js';
+import { formatMoment } from './moment.js';
+
+/** Okamžik, ke kterému patří popisky sloupce. */
+const middle = (column) => (column.from + column.to) / 2;
 
 /** Hodnoty z historie: co platilo v době, na kterou se v grafu ukazuje. */
 export class HistoryPopup {
@@ -283,6 +287,7 @@ export class HistoryPopup {
     });
     const visible = shown.filter((b) => !found.hidden.has(b));
 
+    card.labels.widen(found.ctx, found.plan);
     const barTop = plan.above.extent;
     card.drawing.labels(found.ctx, found.plan, barTop, view.svg);
     this.markColumn(column);
@@ -314,7 +319,7 @@ export class HistoryPopup {
     const { toX } = this.drawn.ctx;
     const { values, graphMode, sources, labels, hass } = this.card;
     const x = (column.left + column.right) / 2;
-    const t = (column.from + column.to) / 2;
+    const t = middle(column);
     const current = graphMode.axis === 'time' && sources.current?.entity && this.currentAt(t);
     const shown = this.view.blocks.filter((b) => {
       b.node.style.display = 'none';
@@ -384,9 +389,9 @@ export class HistoryPopup {
     return best;
   }
 
-  /** Zvýrazní sloupec (nebo bod spojnice) a na posuvníku ukáže jeho čas. */
+  /** Zvýrazní sloupec (nebo bod spojnice) a na časové ose ukáže na posuvníku, ke kterému okamžiku popisky patří. */
   markColumn(column) {
-    const { ctx, plan, size } = this.drawn;
+    const { graph, ctx, plan, size } = this.drawn;
     const { svg, when } = this.view;
     const barTop = plan.above.extent;
     const x = (column.left + column.right) / 2;
@@ -402,7 +407,10 @@ export class HistoryPopup {
           : `<rect class="mark" x="${column.left - 1}" width="${column.right - column.left + 2}" y="${Math.min(zero, tip)}" height="${Math.abs(tip - zero)}" rx="2"/>`;
       });
     svg.insertAdjacentHTML('beforeend', marks.join(''));
-    when.textContent = this.card.format.range(column.from, column.to);
+    // na ose hodnoty je podstatná hodnota, a tu ukazuje popisek
+    when.hidden = this.card.graphMode.axis !== 'time';
+    if (when.hidden) return;
+    when.textContent = formatMoment(middle(column), graph.columns, this.card.hass);
     when.style.top = `${barTop + ctx.barHeight / 2}px`;
     const half = when.offsetWidth / 2;
     when.style.left = `${clamp(x, half, ctx.width - half)}px`;

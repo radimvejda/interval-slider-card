@@ -78,6 +78,41 @@ test('popisky se nepřekrývají a zůstanou v kartě, ani když je úzká', asy
   }
 });
 
+test('při malé výšce je každý popisek intervalu tak široký, jak se vejde, bez ohledu na ostatní', async () => {
+  const energy = '1234567890 kWh';
+  const shortened = async (width) => {
+    // na tuto výšku se musí skrýt i druhý řádek, hodnoty jsou proto zkrácené nejvíc, jak to jde
+    const [first, second] = CHARGING.intervals;
+    const intervals = [{ ...first, entities: ['sensor.energy', 'sensor.power'] }, second];
+    await show({ ...CHARGING, intervals, height: 155 }, width);
+    await page.evaluate(async () => {
+      window.card.hass = window.makeHass({ 'sensor.energy': 1234567890 });
+      await window.settle();
+    });
+    return page.evaluate(
+      (texts) =>
+        Object.fromEntries(
+          [...window.root.querySelectorAll('.value, .caption')]
+            .filter((node) => node.offsetWidth && texts.includes(node.textContent))
+            .map((node) => [node.textContent, node.scrollWidth > node.clientWidth]),
+        ),
+      [energy, 'Full charge'],
+    );
+  };
+  assert.deepEqual(await shortened(600), { [energy]: false, 'Full charge': false });
+  assert.deepEqual(await shortened(340), { [energy]: true, 'Full charge': false });
+});
+
+test('při malé výšce zůstane název entity tam, kde je na něj místo', async () => {
+  const intervals = [
+    { from: 'start', to: 'current', entities: [{ entity: 'sensor.energy', name: 'Energy' }, 'sensor.power'] },
+    { from: 'min', to: 'max', entities: [{ entity: 'sensor.power', name: 'Power of the charger' }] },
+  ];
+  await show({ ...CHARGING, intervals, height: 155 }, 340);
+  const texts = (await labels()).map((b) => b.text);
+  assert.ok(texts.includes('20 kWh') && texts.includes('Power of the charger 7 kW'), `${texts}`);
+});
+
 test('změna stavu se projeví', async () => {
   await show(CHARGING);
   await page.evaluate(async () => {
@@ -126,6 +161,20 @@ test('ukázání na graf zobrazí hodnoty z historie', async () => {
   await page.evaluate(() => window.settle());
   const level = Number.parseInt(await page.locator('.past .block').first().innerText(), 10);
   assert.ok(level > 20 && level < 50, `hodnota z historie: ${level}`);
+  assert.match(await page.locator('.past .when').innerText(), /^[^–]*\d:\d\d(:\d\d)?$/);
+});
+
+test('na ose hodnoty se čas neukazuje', async () => {
+  await show({ ...CHARGING, graph: { ...GRAPH, axis: 'value' } });
+  const hit = await page.evaluate(() => {
+    const [box] = [...window.root.querySelectorAll('.hit')]
+      .map((h) => h.getBoundingClientRect())
+      .filter((r) => r.width);
+    return { x: box.left + box.width * 0.5, y: box.top + box.height / 2 };
+  });
+  await page.mouse.move(hit.x, hit.y);
+  await page.locator('.past .block').first().waitFor();
+  assert.equal(await page.locator('.past .when').isVisible(), false);
 });
 
 test('editor uloží změnu a nezmění ostatní nastavení', async () => {
@@ -147,4 +196,28 @@ test('editor uloží změnu a nezmění ostatní nastavení', async () => {
   );
   assert.equal(saved.title, 'New');
   assert.equal(saved.intervals.length, 2);
+});
+
+test('koš je na středu výběru akce s popiskem uvnitř i nad ním', async () => {
+  const offsets = await page.evaluate(async () => {
+    const result = [];
+    for (const header of [0, 32]) {
+      const actions = document.createElement('ha-form-interval_slider_actions');
+      document.body.append(actions);
+      actions.schema = { schema: [{ name: 'hold_action' }], remove: 'Remove' };
+      actions.data = { hold_action: { action: 'navigate' } };
+      const [form, remove] = actions.firstElementChild.children;
+      remove.style.height = '48px';
+      const editor = document.createElement('div');
+      editor.attachShadow({ mode: 'open' }).innerHTML =
+        `<div style="height:${header}px"></div><ha-select style="display:block;height:56px"></ha-select><p>Path</p>`;
+      form.attachShadow({ mode: 'open' }).append(editor);
+      form.style.display = 'block';
+      await window.settle();
+      const [a, b] = [editor.shadowRoot.querySelector('ha-select'), remove].map((n) => n.getBoundingClientRect());
+      result.push(a.top + a.height / 2 - b.top - b.height / 2);
+    }
+    return result;
+  });
+  assert.deepEqual(offsets, [0, 0]);
 });

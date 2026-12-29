@@ -9,20 +9,21 @@ ha-card {
   box-sizing: border-box;
   overflow: hidden;
 }
-/* pevná výška: nejdřív se zkracují a mizí názvy a popisky, potom hodnoty a nakonec další řádky */
-.stage.fit1 .name,
-.stage.fit1 .caption {
+/* pevná výška: nejdřív se zkracují a mizí názvy a popisky, potom hodnoty a nakonec další řádky;
+   wide = popisek intervalu rozšířený do volného místa, named = i s názvy */
+.stage.fit1 .block:not(.wide) .name,
+.stage.fit1 .block:not(.wide) .caption {
   max-width: 80px;
 }
-.stage.fit2 .name,
-.stage.fit2 .caption {
+.stage.fit2 .block:not(.wide) .name,
+.stage.fit2 .block:not(.wide) .caption {
   max-width: 36px;
 }
-.stage.fit3 .name,
+.stage.fit3 .block:not(.named) .name,
 .stage.fit3 .caption:not(:only-child) {
   display: none;
 }
-.stage.fit4 .value {
+.stage.fit4 .block:not(.wide) .value {
   max-width: 52px;
 }
 .stage.fit5 .row ~ .row {
@@ -220,6 +221,9 @@ state-badge.icon {
   flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.wide .name {
+  flex-shrink: 1000;
 }
 .caption {
   max-width: 100%;

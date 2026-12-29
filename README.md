@@ -13,6 +13,11 @@ Home Assistant and uses English for any other language.
 
 The editor hides options that have no effect with the other settings. Home Assistant older than 2026.8 shows them all.
 
+## Requirements
+
+Home Assistant **2026.4** or newer. It is the first version whose color picker offers the colors of the slider in the visual
+editor.
+
 ## Installation
 
 ### Home Assistant Marketplace (custom repository)

@@ -1,4 +1,5 @@
 {
   "name": "Interval slider",
-  "content_in_root": true
+  "content_in_root": true,
+  "homeassistant": "2026.4.0"
 }
