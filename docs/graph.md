@@ -59,7 +59,8 @@ graph:
   with `start_time`.
 - **Start of the progress:** the time from `start_time`. Without it, or while it is unknown, the progress begins when
   `current` was last at `start` (at `min` without a start). If that is not found within the last 24 hours, the whole
-  24 hours are used, so set `start_time` for a longer progress.
+  24 hours are used, so set `start_time` for a longer progress. The intensity that brought `current` to `start`, with the
+  opposite sign, is left out.
 - **Expected end:** the time from `end_time`. Without it, or while it is unknown, the end is estimated from the elapsed
   time and from how far `current` got between `start` and `target`.
 - The start and the end can be a date and time, a time of day, a Unix timestamp, or a duration with a time unit: elapsed

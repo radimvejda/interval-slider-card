@@ -7,6 +7,18 @@ a pre-release are the sections since the last release of any kind, without the s
 
 ## Unreleased
 
+## 1.16.1
+
+### Fixed
+
+- Progress graph with the value axis: the first bars no longer include the intensity from before the start of the
+  progress. For example, the power used while driving was drawn below the slider right after charging began. This applied
+  with a known `start_time` and also without it or while it was unknown.
+- Progress graph on both axes: when the start is found in the history, the intensity with the opposite sign, which brought
+  `current` to `start`, does not belong to the progress.
+- Progress graph with the value axis: the intensity from before a short unknown state of `current` is no longer lost when the
+  same value returns.
+
 ## 1.16.0
 
 ### Since the last full release

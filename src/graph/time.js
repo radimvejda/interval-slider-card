@@ -23,9 +23,11 @@ export const recordAt = (list, t) => {
 
 /**
  * Začátek průběhu z historie: konec doby, kdy byla hodnota naposledy na startu (nebo za ním). Když už tehdy běžela
- * intenzita, patří k průběhu i ona, proto se začátek posune na chvíli, kdy naskočila.
+ * intenzita, patří k průběhu i ona, proto se začátek posune na chvíli, kdy naskočila. Intenzita s opačným znaménkem
+ * hodnotu na start teprve přivedla, k průběhu nepatří. S pauses se nulová a neznámá intenzita bere jako přestávka
+ * průběhu, ne jako jeho začátek.
  */
-export const sessionStart = (current, intensity, start, value, tolerance) => {
+export const sessionStart = (current, intensity, start, value, tolerance, pauses = false) => {
   const known = current.filter((e) => e.v !== null);
   if (!known.length) return null;
   const dir = Math.sign(value - start) || 1;
@@ -37,8 +39,11 @@ export const sessionStart = (current, intensity, start, value, tolerance) => {
   while (i > 0 && known[i - 1].v === known[i].v) i--;
   let k = intensity.length - 1;
   while (k >= 0 && intensity[k].t >= left) k--;
+  while (pauses && k > 0 && !intensity[k].v) k--;
   if (!intensity[k]?.v) return known.find((e) => e.t >= left)?.t ?? null;
-  while (k > 0 && intensity[k - 1].v) k--;
+  const sign = Math.sign(intensity[k].v);
+  const belongs = ({ v }) => (v ? Math.sign(v) === sign : pauses);
+  while (k > 0 && belongs(intensity[k - 1])) k--;
   return Math.max(known[i].t, intensity[k].t);
 };
 

@@ -14,25 +14,35 @@ export const GRAPH = {
 
 /**
  * Úseky mezi změnami aktuální hodnoty (from → to) a průměrná kladná a záporná intenzita během každého z nich.
- * Doba s nulovou nebo neznámou intenzitou se nepočítá, protože se v ní průběh neposouvá.
+ * Doba před začátkem průběhu (since) se nepočítá, ani ta s nulovou nebo neznámou intenzitou, protože se v ní průběh
+ * neposouvá.
  */
-export const graphSegments = (current, intensity, now) => {
-  const steps = current.filter((e, i, all) => e.v !== null && e.v !== all[i - 1]?.v);
+export const graphSegments = (current, intensity, since, now) => {
+  // neznámá hodnota úsek nedělí, pokud se po ní vrátí ta samá
+  const steps = current.filter((e) => e.v !== null).filter((e, i, all) => e.v !== all[i - 1]?.v);
+  const segments = steps.map(({ t, v }, i) => ({
+    t: Math.max(t, since),
+    end: steps[i + 1]?.t ?? now,
+    from: v,
+    to: steps[i + 1]?.v ?? v,
+  }));
   let j = 0;
-  return steps.map(({ t, v }, i) => {
-    const end = steps[i + 1]?.t ?? Math.max(now, t);
-    let [pos, neg, time] = [0, 0, 0];
-    while (j < intensity.length - 1 && intensity[j + 1].t <= t) j++;
-    for (let k = j; k < intensity.length && intensity[k].t < end; k++) {
-      const value = intensity[k].v;
-      const dt = Math.min(end, intensity[k + 1]?.t ?? end) - Math.max(t, intensity[k].t);
-      if (!value || dt <= 0) continue;
-      time += dt;
-      if (value > 0) pos += value * dt;
-      else neg -= value * dt;
-    }
-    return { t, end, from: v, to: steps[i + 1]?.v ?? v, pos: time ? pos / time : 0, neg: time ? neg / time : 0 };
-  });
+  return segments
+    .filter(({ t, end }) => end > t)
+    .map((segment) => {
+      const { t, end } = segment;
+      let [pos, neg, time] = [0, 0, 0];
+      while (j < intensity.length - 1 && intensity[j + 1].t <= t) j++;
+      for (let k = j; k < intensity.length && intensity[k].t < end; k++) {
+        const value = intensity[k].v;
+        const dt = Math.min(end, intensity[k + 1]?.t ?? end) - Math.max(t, intensity[k].t);
+        if (!value || dt <= 0) continue;
+        time += dt;
+        if (value > 0) pos += value * dt;
+        else neg -= value * dt;
+      }
+      return { ...segment, pos: time ? pos / time : 0, neg: time ? neg / time : 0 };
+    });
 };
 
 /** Výšky sloupců jako podíl z nejvyššího (max), obě strany ve stejném měřítku; null = není co kreslit. */
@@ -51,11 +61,10 @@ const scaleColumns = (columns, l, r) => {
 };
 
 /**
- * Sloupce podle hodnoty slideru, mezi startem a aktuální hodnotou, rozměry v pixelech od startu. Průběh začíná v čase
- * since; když není známý, tak když byla hodnota naposledy na startu (nebo za ním). Když některým místem prošla víckrát, sloupec je průměr všech průchodů
- * a jeho čas (from až to) je z toho posledního.
+ * Sloupce podle hodnoty slideru, mezi startem a aktuální hodnotou, rozměry v pixelech od startu. Když některým místem
+ * prošla víckrát, sloupec je průměr všech průchodů a jeho čas (from až to) je z toho posledního.
  */
-export const valueColumns = (segments, start, current, since, { toX, pitch, gap }) => {
+export const valueColumns = (segments, start, current, { toX, pitch, gap }) => {
   const [xs, xc] = [toX(start), toX(current)];
   const len = Math.abs(xc - xs);
   if (len < 2) return null;
@@ -69,9 +78,7 @@ export const valueColumns = (segments, start, current, since, { toX, pitch, gap 
         s[k] += seg[k] * weight;
         s[`${k}W`] += weight;
       });
-  let first = segments.length - 1;
-  while (first > 0 && (since === null ? at(segments[first].from) > pitch / 2 : segments[first].t > since)) first--;
-  segments.slice(Math.max(0, first)).forEach((seg) => {
+  segments.forEach((seg) => {
     const [a, b] = [at(seg.from), at(seg.to)].sort((x, y) => x - y);
     for (let k = Math.max(0, Math.floor(a / pitch)); k < count && k * pitch < b; k++) {
       const part = Math.min(b, (k + 1) * pitch) - Math.max(a, k * pitch);

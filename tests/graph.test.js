@@ -29,8 +29,8 @@ test('na ose hodnot patří intenzita k místu, kterým hodnota procházela', ()
     { t: 0, v: 5 },
     { t: 100, v: -10 },
   ];
-  const segments = graphSegments(level, intensity, 200);
-  const graph = valueColumns(segments, 0, 100, null, { toX: (v) => v, pitch: 50, gap: 0 });
+  const segments = graphSegments(level, intensity, 0, 200);
+  const graph = valueColumns(segments, 0, 100, { toX: (v) => v, pitch: 50, gap: 0 });
   assert.deepEqual(
     graph.columns.map((c) => [c.above, c.below]),
     [
@@ -43,6 +43,54 @@ test('na ose hodnot patří intenzita k místu, kterým hodnota procházela', ()
 test('průběh začíná, když hodnota opustila start', () => {
   const level = [20, 20, 21, 30].map((v, i) => ({ t: i * 10, v }));
   assert.equal(sessionStart(level, [], 20, 30, 0), 20);
+});
+
+test('intenzita z doby před začátkem průběhu se do sloupců nepočítá', () => {
+  // hodnota klesla na 54, chvíli stála, pak dvakrát s přestávkou stoupala
+  const level = [
+    { t: 0, v: 55 },
+    { t: 100, v: 54 },
+    { t: 500, v: null },
+    { t: 510, v: 54 },
+    { t: 600, v: 55 },
+  ];
+  const intensity = [
+    { t: 0, v: -15 },
+    { t: 200, v: null },
+    { t: 400, v: 5 },
+    { t: 450, v: 0 },
+    { t: 550, v: 5 },
+  ];
+  const bars = (since) =>
+    valueColumns(graphSegments(level, intensity, since, 610), 54, 55, { toX: (v) => v * 16, pitch: 8, gap: 2 });
+  const since = sessionStart(level, intensity, 54, 55, 0.5, true);
+  assert.equal(since, 200);
+  // začátek z historie i nastavený
+  for (const { columns, max } of [bars(since), bars(390)]) {
+    assert.equal(max, 5);
+    assert.deepEqual(
+      columns.map((c) => [c.above, c.below]),
+      [
+        [1, 0],
+        [1, 0],
+      ],
+    );
+  }
+  assert.equal(bars(390).columns[0].from, 390);
+});
+
+test('průběh nezačíná intenzitou s opačným znaménkem', () => {
+  const level = [
+    { t: 0, v: 55 },
+    { t: 100, v: 54 },
+    { t: 600, v: 55 },
+  ];
+  const intensity = [
+    { t: 0, v: -15 },
+    { t: 400, v: 5 },
+  ];
+  assert.equal(sessionStart(level, intensity, 54, 55, 0.5), 400);
+  assert.equal(sessionStart(level, intensity, 54, 55, 0.5, true), 400);
 });
 
 test('historie drží jeden záznam před začátkem', () => {

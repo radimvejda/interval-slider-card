@@ -151,11 +151,16 @@ export class GraphHistory {
     const now = Date.now() / 1000;
     const start = clamp(this.card.values.start ?? min, min, max);
     const target = clamp(this.card.values.target ?? max, min, max);
-    const marked = this.time('start_time', now) ?? null;
+    const since = (pauses) =>
+      this.time('start_time', now) ??
+      (history && current !== null
+        ? sessionStart(history, intensity, start, current, (max - min) / 200, pauses)
+        : null);
     const pitch = GRAPH.BAR + gap;
     if (axis === 'value') {
       if (!history.length || current === null) return null;
-      return valueColumns(graphSegments(history, intensity, now), start, clamp(current, min, max), marked, {
+      const segments = graphSegments(history, intensity, since(true) ?? now, now);
+      return valueColumns(segments, start, clamp(current, min, max), {
         toX,
         gap,
         pitch,
@@ -164,9 +169,7 @@ export class GraphHistory {
 
     let [from, end, until] = [now - this.hours * 3600, now, now];
     if (range === 'session') {
-      from =
-        marked ??
-        (history && current !== null ? sessionStart(history, intensity, start, current, (max - min) / 200) : null);
+      from = since();
       if (from === null || from >= now) return null;
       // po dosažení cíle průběh končí s poslední intenzitou, dál už se graf nezhušťuje
       const last = intensity.findLastIndex((e) => e.v);
