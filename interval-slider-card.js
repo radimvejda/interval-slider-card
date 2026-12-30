@@ -1111,25 +1111,35 @@ const GRAPH = {
 
 /**
  * Úseky mezi změnami aktuální hodnoty (from → to) a průměrná kladná a záporná intenzita během každého z nich.
- * Doba s nulovou nebo neznámou intenzitou se nepočítá, protože se v ní průběh neposouvá.
+ * Doba před začátkem průběhu (since) se nepočítá, ani ta s nulovou nebo neznámou intenzitou, protože se v ní průběh
+ * neposouvá.
  */
-const graphSegments = (current, intensity, now) => {
-  const steps = current.filter((e, i, all) => e.v !== null && e.v !== all[i - 1]?.v);
+const graphSegments = (current, intensity, since, now) => {
+  // neznámá hodnota úsek nedělí, pokud se po ní vrátí ta samá
+  const steps = current.filter((e) => e.v !== null).filter((e, i, all) => e.v !== all[i - 1]?.v);
+  const segments = steps.map(({ t, v }, i) => ({
+    t: Math.max(t, since),
+    end: steps[i + 1]?.t ?? now,
+    from: v,
+    to: steps[i + 1]?.v ?? v,
+  }));
   let j = 0;
-  return steps.map(({ t, v }, i) => {
-    const end = steps[i + 1]?.t ?? Math.max(now, t);
-    let [pos, neg, time] = [0, 0, 0];
-    while (j < intensity.length - 1 && intensity[j + 1].t <= t) j++;
-    for (let k = j; k < intensity.length && intensity[k].t < end; k++) {
-      const value = intensity[k].v;
-      const dt = Math.min(end, intensity[k + 1]?.t ?? end) - Math.max(t, intensity[k].t);
-      if (!value || dt <= 0) continue;
-      time += dt;
-      if (value > 0) pos += value * dt;
-      else neg -= value * dt;
-    }
-    return { t, end, from: v, to: steps[i + 1]?.v ?? v, pos: time ? pos / time : 0, neg: time ? neg / time : 0 };
-  });
+  return segments
+    .filter(({ t, end }) => end > t)
+    .map((segment) => {
+      const { t, end } = segment;
+      let [pos, neg, time] = [0, 0, 0];
+      while (j < intensity.length - 1 && intensity[j + 1].t <= t) j++;
+      for (let k = j; k < intensity.length && intensity[k].t < end; k++) {
+        const value = intensity[k].v;
+        const dt = Math.min(end, intensity[k + 1]?.t ?? end) - Math.max(t, intensity[k].t);
+        if (!value || dt <= 0) continue;
+        time += dt;
+        if (value > 0) pos += value * dt;
+        else neg -= value * dt;
+      }
+      return { ...segment, pos: time ? pos / time : 0, neg: time ? neg / time : 0 };
+    });
 };
 
 /** Výšky sloupců jako podíl z nejvyššího (max), obě strany ve stejném měřítku; null = není co kreslit. */
@@ -1148,11 +1158,10 @@ const scaleColumns = (columns, l, r) => {
 };
 
 /**
- * Sloupce podle hodnoty slideru, mezi startem a aktuální hodnotou, rozměry v pixelech od startu. Průběh začíná v čase
- * since; když není známý, tak když byla hodnota naposledy na startu (nebo za ním). Když některým místem prošla víckrát, sloupec je průměr všech průchodů
- * a jeho čas (from až to) je z toho posledního.
+ * Sloupce podle hodnoty slideru, mezi startem a aktuální hodnotou, rozměry v pixelech od startu. Když některým místem
+ * prošla víckrát, sloupec je průměr všech průchodů a jeho čas (from až to) je z toho posledního.
  */
-const valueColumns = (segments, start, current, since, { toX, pitch, gap }) => {
+const valueColumns = (segments, start, current, { toX, pitch, gap }) => {
   const [xs, xc] = [toX(start), toX(current)];
   const len = Math.abs(xc - xs);
   if (len < 2) return null;
@@ -1166,9 +1175,7 @@ const valueColumns = (segments, start, current, since, { toX, pitch, gap }) => {
         s[k] += seg[k] * weight;
         s[`${k}W`] += weight;
       });
-  let first = segments.length - 1;
-  while (first > 0 && (since === null ? at(segments[first].from) > pitch / 2 : segments[first].t > since)) first--;
-  segments.slice(Math.max(0, first)).forEach((seg) => {
+  segments.forEach((seg) => {
     const [a, b] = [at(seg.from), at(seg.to)].sort((x, y) => x - y);
     for (let k = Math.max(0, Math.floor(a / pitch)); k < count && k * pitch < b; k++) {
       const part = Math.min(b, (k + 1) * pitch) - Math.max(a, k * pitch);
@@ -1644,9 +1651,11 @@ const recordAt = (list, t) => {
 
 /**
  * Začátek průběhu z historie: konec doby, kdy byla hodnota naposledy na startu (nebo za ním). Když už tehdy běžela
- * intenzita, patří k průběhu i ona, proto se začátek posune na chvíli, kdy naskočila.
+ * intenzita, patří k průběhu i ona, proto se začátek posune na chvíli, kdy naskočila. Intenzita s opačným znaménkem
+ * hodnotu na start teprve přivedla, k průběhu nepatří. S pauses se nulová a neznámá intenzita bere jako přestávka
+ * průběhu, ne jako jeho začátek.
  */
-const sessionStart = (current, intensity, start, value, tolerance) => {
+const sessionStart = (current, intensity, start, value, tolerance, pauses = false) => {
   const known = current.filter((e) => e.v !== null);
   if (!known.length) return null;
   const dir = Math.sign(value - start) || 1;
@@ -1658,8 +1667,11 @@ const sessionStart = (current, intensity, start, value, tolerance) => {
   while (i > 0 && known[i - 1].v === known[i].v) i--;
   let k = intensity.length - 1;
   while (k >= 0 && intensity[k].t >= left) k--;
+  while (pauses && k > 0 && !intensity[k].v) k--;
   if (!intensity[k]?.v) return known.find((e) => e.t >= left)?.t ?? null;
-  while (k > 0 && intensity[k - 1].v) k--;
+  const sign = Math.sign(intensity[k].v);
+  const belongs = ({ v }) => (v ? Math.sign(v) === sign : pauses);
+  while (k > 0 && belongs(intensity[k - 1])) k--;
   return Math.max(known[i].t, intensity[k].t);
 };
 
@@ -1833,11 +1845,16 @@ class GraphHistory {
     const now = Date.now() / 1000;
     const start = clamp(this.card.values.start ?? min, min, max);
     const target = clamp(this.card.values.target ?? max, min, max);
-    const marked = this.time('start_time', now) ?? null;
+    const since = (pauses) =>
+      this.time('start_time', now) ??
+      (history && current !== null
+        ? sessionStart(history, intensity, start, current, (max - min) / 200, pauses)
+        : null);
     const pitch = GRAPH.BAR + gap;
     if (axis === 'value') {
       if (!history.length || current === null) return null;
-      return valueColumns(graphSegments(history, intensity, now), start, clamp(current, min, max), marked, {
+      const segments = graphSegments(history, intensity, since(true) ?? now, now);
+      return valueColumns(segments, start, clamp(current, min, max), {
         toX,
         gap,
         pitch,
@@ -1846,9 +1863,7 @@ class GraphHistory {
 
     let [from, end, until] = [now - this.hours * 3600, now, now];
     if (range === 'session') {
-      from =
-        marked ??
-        (history && current !== null ? sessionStart(history, intensity, start, current, (max - min) / 200) : null);
+      from = since();
       if (from === null || from >= now) return null;
       // po dosažení cíle průběh končí s poslední intenzitou, dál už se graf nezhušťuje
       const last = intensity.findLastIndex((e) => e.v);
@@ -5806,7 +5821,7 @@ class ListSelector extends WrappedSelector {
   }
 }
 
-const VERSION = '1.16.0';
+const VERSION = '1.16.1';
 
 if (!customElements.get('interval-slider-card')) {
   console.info(`interval-slider-card v${VERSION}`);
