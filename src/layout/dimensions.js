@@ -2,6 +2,25 @@ import { GRAPH } from '../graph/columns.js';
 import { GAP, STEM } from './geometry.js';
 
 /**
+ * Společná délka krátkých svislic všech vnějších pater na obou stranách slideru, když je graf vysoký size: polovina
+ * nejvyššího popisku, nebo méně, aby žádná svislice nezasáhla do konce sloupce.
+ */
+export const shortStem = ({ labelHalf, graph: { graph } }, plan, size) => {
+  const free = ['above', 'below'].flatMap((name) =>
+    plan[name].lanes.slice(1).flatMap((lane, i) => {
+      const { line } = plan[name].laneSizes[i + 1];
+      const stems = lane.filter((b) => b.kind === 'span').flatMap((b) => [b.x1, b.x2]);
+      return (graph?.columns || [])
+        .filter((c) => c[name] && stems.some((x) => c.left - 3 < x && x < c.right + 3))
+        .map((c) => line - GRAPH.ZERO - c[name] * size)
+        .filter((space) => space > 0) // při plném překryvu může sloupec vést až za čáru
+        .map((space) => Math.max(GRAPH.LINE, space) - GRAPH.TIP);
+    }),
+  );
+  return Math.min(labelHalf, ...free);
+};
+
+/**
  * Připraví jednu stranu slideru a vrátí funkci, která spočítá její rozměry pro danou výšku grafu
  * (size): vrstvy, jejich rozměry (lineOffset = vzdálenost vodorovných čar od hrany patra, height = celková výška patra,
  * edge = jeho vnější hrana), výšku celé strany (extent) a nejvyšší graf, který se na ni vejde (free). Popisky jsou vždy vystředěné na čáře (nebo nad ní); vyšší
@@ -118,8 +137,9 @@ export const prepareSide = (ctx, lanesBy, intervals, name) => {
           covered.push({ left: text.left, right: text.right, low: from, high: from + b.height });
         }
       }
+      const line = base + lineOffset; // vzdálenost vodorovných čar od slideru
       base += height + layerGap;
-      return { lineOffset, height, edge };
+      return { lineOffset, height, edge, line };
     });
     const extent = Math.max(lanes.length ? base - layerGap + 2 : 8, side && GRAPH.ZERO + side * size + 2);
     // nejvyšší graf, který se na tuto stranu vejde

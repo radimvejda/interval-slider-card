@@ -7,6 +7,14 @@ a pre-release are the sections since the last release of any kind, without the s
 
 ## Unreleased
 
+## 1.16.2
+
+### Fixed
+
+- With `short_stems`, the vertical lines of outer layers no longer reach the end of a bar of the progress graph next to them,
+  and all of them have the same length again, on both sides of the slider. Before, the graph could make those on its side
+  longer. The labels stay where they were.
+
 ## 1.16.1
 
 ### Fixed

@@ -15,7 +15,7 @@
 | `line_color` | `expected` | Leader lines |
 | `font_size` | theme | Default font size of all blocks |
 | `layer_gap` | 8 | Minimum gap between label layers in px |
-| `short_stems` | false | Stems of outer layers end at the edge of their layer. Otherwise stems lead to the slider: behind labels they are interrupted, and at a line of another interval they end |
+| `short_stems` | false | Stems of outer layers are short and all have the same length, shorter when they would reach the end of a bar of the progress graph. Otherwise stems lead to the slider: behind labels they are interrupted, and at a line of another interval they end |
 | `show_icon` | true | Show icons on the whole card |
 | `show_name` | false | Show entity names on the whole card |
 | `icon_color` | | Color of icons, used instead of the color by state. As in Home Assistant, it colors active entities only |

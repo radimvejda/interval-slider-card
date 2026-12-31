@@ -164,6 +164,51 @@ test('ukázání na graf zobrazí hodnoty z historie', async () => {
   assert.match(await page.locator('.past .when').innerText(), /^[^–]*\d:\d\d(:\d\d)?$/);
 });
 
+test('krátké svislice vnějších vrstev jsou stejně dlouhé a nezasáhnou do konce sloupce', async () => {
+  const entities = ['sensor.energy', 'sensor.energy', 'sensor.energy'];
+  const config = {
+    ...CHARGING,
+    short_stems: true,
+    max: 400, // úzký interval má popisek nad čárou, svislice tak vede vedle sloupců
+    start: { entity: 'input_number.start', position: 'above', entities: ['sensor.energy'] },
+    intervals: [
+      { from: 'start', to: 'current', entities, position: 'above', layer: 2 },
+      { from: 'current', to: 'target', entities, position: 'below', layer: 2 },
+    ],
+  };
+  const measure = async (graph) => {
+    await show({ ...config, graph });
+    return page.evaluate(() => {
+      const lines = [...window.root.querySelectorAll('.lines line')].map((l) =>
+        Object.fromEntries(['x1', 'y1', 'x2', 'y2'].map((k) => [k, Number(l.getAttribute(k))])),
+      );
+      const levels = new Set(lines.filter((l) => l.y1 === l.y2).map((l) => l.y1));
+      const stems = lines.filter((l) => l.x1 === l.x2 && (levels.has(l.y1) || levels.has(l.y2)));
+      const bars = [...window.root.querySelectorAll('.fills > path')].map((b) => b.getBBox().y);
+      return {
+        lengths: stems.map((l) => Math.abs(l.y1 - l.y2)),
+        end: Math.max(...stems.slice(0, 2).map((l) => Math.max(l.y1, l.y2))),
+        tip: Math.min(...bars),
+      };
+    });
+  };
+  const same = ({ lengths }) => {
+    assert.equal(lengths.length, 4);
+    assert.ok(Math.max(...lengths) - Math.min(...lengths) <= 1, `délky: ${lengths}`);
+  };
+  const plain = await measure({});
+  same(plain);
+  for (const max_height of [90, 100]) {
+    const found = await measure({ ...GRAPH, axis: 'value', max_height });
+    same(found);
+    assert.ok(found.end < found.tip, `svislice končí v ${found.end}, sloupec v ${found.tip}`);
+    assert.ok(
+      found.lengths[0] >= 9 && found.lengths[0] < plain.lengths[0],
+      `délky: ${found.lengths}, bez grafu ${plain.lengths}, max ${max_height}`,
+    );
+  }
+});
+
 test('na ose hodnoty se čas neukazuje', async () => {
   await show({ ...CHARGING, graph: { ...GRAPH, axis: 'value' } });
   const hit = await page.evaluate(() => {

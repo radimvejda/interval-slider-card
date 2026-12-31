@@ -15,7 +15,7 @@ title: Car charging
 # max_height: 400              # maximum card height (px): labels are shortened and hidden to fit
 # height: 280                  # fixed height (px): labels are shortened and hidden to fit
 # layer_gap: 8                 # min. gap between layers (px), also between shortened stems and labels
-# short_stems: true            # stems of an outer layer end at the edge of their layer
+# short_stems: true            # stems of outer layers are short, all of the same length
 
 # Progress graph: history of an entity along the slider
 graph:
