@@ -7,13 +7,14 @@ a pre-release are the sections since the last release of any kind, without the s
 
 ## Unreleased
 
-## 1.16.2
+## 1.16.3
 
 ### Fixed
 
-- With `short_stems`, the vertical lines of outer layers no longer reach the end of a bar of the progress graph next to them,
-  and all of them have the same length again, on both sides of the slider. Before, the graph could make those on its side
-  longer. The labels stay where they were.
+- Progress graph with `overlap: tips` and `short_stems`: the vertical lines of outer layers are now counted among the parts that
+  must not reach the end of a bar. When they would, the layer moves farther from the slider, the automatic height of the
+  graph gets lower, or an interval with `position: auto` moves to the other side, whichever keeps the card lower.
+- With `short_stems`, the vertical lines keep their length when the graph moves their layer. Before, they got longer.
 
 ## 1.16.1
 

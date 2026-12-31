@@ -306,7 +306,7 @@ export class Labels {
     this.graphSize = size;
     this.widen(result.ctx, result.plan);
     drawing.graph(result.ctx, result.plan, graph, size);
-    drawing.labels(result.ctx, result.plan, size);
+    drawing.labels(result.ctx, result.plan);
     handles.draw(result.ctx, result.plan);
     this.applyHeight();
     if (!popup.view) return;

@@ -289,7 +289,7 @@ export class HistoryPopup {
 
     card.labels.widen(found.ctx, found.plan);
     const barTop = plan.above.extent;
-    card.drawing.labels(found.ctx, found.plan, this.drawn.size, barTop, view.svg);
+    card.drawing.labels(found.ctx, found.plan, barTop, view.svg);
     this.markColumn(column);
     const height = barTop + ctx.barHeight + plan.below.extent;
     card.cardNode.classList.toggle(

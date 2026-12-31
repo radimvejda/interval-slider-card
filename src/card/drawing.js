@@ -1,6 +1,5 @@
 import { GRAPH_DEFAULTS } from '../config/options.js';
 import { GRAPH } from '../graph/columns.js';
-import { shortStem } from '../layout/dimensions.js';
 import { GAP } from '../layout/geometry.js';
 import { SVG, clamp, percent } from '../utils.js';
 
@@ -126,9 +125,8 @@ export class Drawing {
     });
   }
 
-  /** Vykreslí popisky podle hotového plánu pater a grafu vysokého size, jejich čáry do skupiny into; barTop = horní hrana posuvníku. */
-  labels(ctx, plan, size, barTop = plan.above.extent, into = this.lines) {
-    const short = ctx.shortStems ? shortStem(ctx, plan, size) : 0;
+  /** Vykreslí popisky podle hotového plánu pater, jejich čáry do skupiny into; barTop = horní hrana posuvníku. */
+  labels(ctx, plan, barTop = plan.above.extent, into = this.lines) {
     into.textContent = '';
     // rozměry řádků se čtou najednou, až mají všechny bloky svou šířku
     const blocks = [plan.above, plan.below].flatMap(({ lanes }) => lanes.flat());
@@ -137,8 +135,8 @@ export class Drawing {
     });
     blocks.forEach((b) => this.readRows(b));
     const rows = [
-      ...this.side(ctx, plan.above, -1, barTop, short, into),
-      ...this.side(ctx, plan.below, 1, barTop + ctx.barHeight, short, into),
+      ...this.side(ctx, plan.above, -1, barTop, into),
+      ...this.side(ctx, plan.below, 1, barTop + ctx.barHeight, into),
     ];
     const under = into === this.lines ? this.under : this.underPast;
     if (under) {
@@ -151,14 +149,14 @@ export class Drawing {
     }
   }
 
-  /** Popisky a čáry jedné strany; dir = směr od posuvníku (-1 nahoru, 1 dolů), zero = hrana posuvníku na této straně, short = délka krátkých svislic, 0 = vedou k posuvníku; vrátí polohu řádků popisků. */
-  side(ctx, { lanes, laneSizes, offset, stemEnd }, dir, zero, short, into) {
+  /** Popisky a čáry jedné strany; dir = směr od posuvníku (-1 nahoru, 1 dolů), zero = hrana posuvníku na této straně; vrátí polohu řádků popisků. */
+  side(ctx, { lanes, laneSizes, offset, stemEnd }, dir, zero, into) {
     // kam nejblíž k posuvníku smí svislice v místě x, která začíná ve výšce y
     const stemLimit = (x, y) => zero + dir * stemEnd(x, dir * (y - zero));
     let edge = zero + dir * (GAP + offset);
     const placed = []; // řádky popisků a čáry bližších pater, kterým se svislice vyhýbají
     lanes.forEach((lane, n) => {
-      const { lineOffset, height } = laneSizes[n];
+      const { lineOffset, height, stem } = laneSizes[n];
       const lineY = edge + dir * lineOffset; // hladina vodorovných čar patra
       const points = lane.filter((b) => b.kind === 'point').sort((a, b) => a.left - b.left);
       const spans = lane.filter((b) => b.kind === 'span');
@@ -172,12 +170,12 @@ export class Drawing {
           if (dir * (from - to) > 0) draw(b.anchor, to, b.anchor, from);
           return this.place(b, center);
         }
-        // krátké svislice mají ve vnějších vrstvách stejnou délku, jinak vedou až k posuvníku
-        const end = lineY - dir * short;
+        // krátké svislice mají ve vnější vrstvě pevnou délku, jinak vedou až k posuvníku
+        const end = lineY - dir * stem;
         for (const x of [b.x1, b.x2]) {
           const over = points.find((p) => p.left < x && x < p.right);
           const from = over ? edge + dir * (over.level - over.height / 2 - 2) : lineY;
-          if (!short || n === 0) this.stem(x, from, stemLimit(x, from), -dir, placed, draw);
+          if (!stem) this.stem(x, from, stemLimit(x, from), -dir, placed, draw);
           else if (dir * (from - end) > 0) draw(x, from, x, end);
         }
         const left = b.center - b.width / 2;

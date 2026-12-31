@@ -164,7 +164,7 @@ test('ukázání na graf zobrazí hodnoty z historie', async () => {
   assert.match(await page.locator('.past .when').innerText(), /^[^–]*\d:\d\d(:\d\d)?$/);
 });
 
-test('krátké svislice vnějších vrstev jsou stejně dlouhé a nezasáhnou do konce sloupce', async () => {
+test('krátké svislice vnějších vrstev mají pevnou délku a graf odsune celou vrstvu', async () => {
   const entities = ['sensor.energy', 'sensor.energy', 'sensor.energy'];
   const config = {
     ...CHARGING,
@@ -192,20 +192,12 @@ test('krátké svislice vnějších vrstev jsou stejně dlouhé a nezasáhnou do
       };
     });
   };
-  const same = ({ lengths }) => {
-    assert.equal(lengths.length, 4);
-    assert.ok(Math.max(...lengths) - Math.min(...lengths) <= 1, `délky: ${lengths}`);
-  };
   const plain = await measure({});
-  same(plain);
-  for (const max_height of [90, 100]) {
-    const found = await measure({ ...GRAPH, axis: 'value', max_height });
-    same(found);
-    assert.ok(found.end < found.tip, `svislice končí v ${found.end}, sloupec v ${found.tip}`);
-    assert.ok(
-      found.lengths[0] >= 9 && found.lengths[0] < plain.lengths[0],
-      `délky: ${found.lengths}, bez grafu ${plain.lengths}, max ${max_height}`,
-    );
+  assert.equal(plain.lengths.length, 4);
+  for (const max_height of [90, 100, 130]) {
+    const { lengths, end, tip } = await measure({ ...GRAPH, axis: 'value', max_height });
+    assert.deepEqual(lengths, plain.lengths);
+    assert.ok(end < tip, `svislice končí v ${end}, sloupec v ${tip}`);
   }
 });
 
