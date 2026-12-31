@@ -1486,7 +1486,7 @@ class Drawing {
     let edge = zero + dir * (GAP + offset);
     const placed = []; // řádky popisků a čáry bližších pater, kterým se svislice vyhýbají
     lanes.forEach((lane, n) => {
-      const { lineOffset, height } = laneSizes[n];
+      const { lineOffset, height, stem } = laneSizes[n];
       const lineY = edge + dir * lineOffset; // hladina vodorovných čar patra
       const points = lane.filter((b) => b.kind === 'point').sort((a, b) => a.left - b.left);
       const spans = lane.filter((b) => b.kind === 'span');
@@ -1500,12 +1500,13 @@ class Drawing {
           if (dir * (from - to) > 0) draw(b.anchor, to, b.anchor, from);
           return this.place(b, center);
         }
-        // krátké svislice končí ve vnější vrstvě u hrany svého patra, jinak vedou až k posuvníku
+        // krátké svislice mají ve vnější vrstvě pevnou délku, jinak vedou až k posuvníku
+        const end = lineY - dir * stem;
         for (const x of [b.x1, b.x2]) {
           const over = points.find((p) => p.left < x && x < p.right);
           const from = over ? edge + dir * (over.level - over.height / 2 - 2) : lineY;
-          if (!ctx.shortStems || n === 0) this.stem(x, from, stemLimit(x, from), -dir, placed, draw);
-          else if (dir * (from - edge) > 0) draw(x, from, x, edge);
+          if (!stem) this.stem(x, from, stemLimit(x, from), -dir, placed, draw);
+          else if (dir * (from - end) > 0) draw(x, from, x, end);
         }
         const left = b.center - b.width / 2;
         if (b.mode === 'online') {
@@ -2373,7 +2374,7 @@ const pastEntity = (hass, id, { s: state, a: attributes, t: updated, changed }) 
  * Připraví jednu stranu slideru a vrátí funkci, která spočítá její rozměry pro danou výšku grafu
  * (size): vrstvy, jejich rozměry (lineOffset = vzdálenost vodorovných čar od hrany patra, height = celková výška patra,
  * edge = jeho vnější hrana), výšku celé strany (extent) a nejvyšší graf, který se na ni vejde (free). Popisky jsou vždy vystředěné na čáře (nebo nad ní); vyšší
- * popisek si vyžádá delší svislici.
+ * popisek si vyžádá delší svislici. Krátké svislice vnějších pater mají délku stem, i když graf patro odsune.
  */
 const prepareSide = (ctx, lanesBy, intervals, name) => {
   const {
@@ -2397,12 +2398,15 @@ const prepareSide = (ctx, lanesBy, intervals, name) => {
     p.top = Math.max(0, ...p.columns);
     return p;
   };
-  // čáry a popisek prvku; low a high = vzdálenost bližší a vzdálenější hrany od linky patra, gap = mezera od konců sloupců pod ním
-  const partsOf = (b) => {
+  // čáry a popisek prvku; low a high = vzdálenost bližší a vzdálenější hrany od linky patra, gap = mezera od konců sloupců pod ním;
+  // stem = délka krátkých svislic, 0 = vedou k slideru a před sloupcem končí
+  const partsOf = (b, stem) => {
     if (b.kind === 'point')
       return [part({ left: b.left, right: b.right, low: -b.height / 2, high: b.height / 2, gap: GRAPH.LINE })];
     const low = b.mode === 'online' ? -b.height / 2 : b.mode === 'far' ? b.raise : lift;
+    const stems = stem && tips ? [b.x1, b.x2] : [];
     return [
+      ...stems.map((x) => part({ left: x - 3, right: x + 3, low: -stem, high: 0, gap: GRAPH.TIP, line: true })),
       part({ left: b.x1 - 3, right: b.x2 + 3, low: 0, high: 0, gap: GRAPH.LINE, line: true }),
       part({ left: b.textLeft, right: b.textRight, low, high: low + b.height, gap: GRAPH.TIP }),
     ];
@@ -2422,7 +2426,8 @@ const prepareSide = (ctx, lanesBy, intervals, name) => {
           .map((o) => (o.mode === 'online' ? o.height / 2 : lift + o.height));
         b.raise = Math.max(lift, ...reach) + 4;
       });
-    return { lane, spans, pts, lineOffset, parts: new Map(lane.map((b) => [b, partsOf(b)])) };
+    const stem = ctx.shortStems && n > 0 ? lineOffset : 0;
+    return { lane, spans, pts, lineOffset, stem, parts: new Map(lane.map((b) => [b, partsOf(b, stem)])) };
   });
   // plný překryv: graf využije místo až k nejvzdálenějšímu patru, které nad ním leží
   const outer = prepared.reduce(
@@ -2458,7 +2463,7 @@ const prepareSide = (ctx, lanesBy, intervals, name) => {
     let base = GAP + offset;
     let room = Infinity;
     const covered = [];
-    const laneSizes = prepared.map(({ lane, spans, pts, lineOffset: least, parts }, n) => {
+    const laneSizes = prepared.map(({ lane, spans, pts, lineOffset: least, stem, parts }, n) => {
       if (!lane.length) {
         base += GRAPH.LAYER + layerGap;
         return { lineOffset: 0, height: GRAPH.LAYER, edge: base - layerGap - offset };
@@ -2487,7 +2492,7 @@ const prepareSide = (ctx, lanesBy, intervals, name) => {
         }
       }
       base += height + layerGap;
-      return { lineOffset, height, edge };
+      return { lineOffset, height, edge, stem };
     });
     const extent = Math.max(lanes.length ? base - layerGap + 2 : 8, side && GRAPH.ZERO + side * size + 2);
     // nejvyšší graf, který se na tuto stranu vejde
@@ -5821,7 +5826,7 @@ class ListSelector extends WrappedSelector {
   }
 }
 
-const VERSION = '1.16.1';
+const VERSION = '1.16.3';
 
 if (!customElements.get('interval-slider-card')) {
   console.info(`interval-slider-card v${VERSION}`);
